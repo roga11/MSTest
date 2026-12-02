@@ -48,9 +48,11 @@ List of class \code{VARmdl} (\code{S3} object) with model attributes including:
   \item logLike: log-likelihood.
   \item AIC: Akaike information criterion.
   \item BIC: Bayesian (Schwarz) information criterion.
-  \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-  \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-  \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+  \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+  \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+  \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+  \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+  \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 }
 }

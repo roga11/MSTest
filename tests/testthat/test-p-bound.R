@@ -70,7 +70,12 @@ test_that("binding fit pins at eps with exact flags, NA SEs, and valid P", {
   expect_equal(fit$em_transition_constraint, 0.05)
   ind <- which(as.numeric(fit$theta_P_ind) == 1)
   expect_true(all(is.na(fit$theta_se[ind[as.vector(fit$P_constraint_binding)]])))
-  expect_true(all(is.finite(fit$theta_se[ind[!as.vector(fit$P_constraint_binding)]])))
+  # Entries at the bound are held fixed, and so is the rest of a column that
+  # is left with a single entry (the column sum determines it); every other
+  # parameter keeps a standard error.
+  expect_true(all(fit$se_fixed[ind[as.vector(fit$P_constraint_binding)]]))
+  expect_true(all(is.finite(fit$theta_se[!fit$se_fixed])))
+  expect_true(all(is.na(fit$theta_se[fit$se_fixed])))
 })
 
 test_that("start projection: infeasible or malformed init P becomes feasible", {

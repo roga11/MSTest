@@ -199,7 +199,12 @@ test_that("variance floor is a no-op when slack (bit-identity) and flags/SEs beh
   skip_if(!any(m$sigma_floor_binding), "floor did not bind for this seed")
   se_sig <- m$theta_se[as.logical(m$theta_sig_ind)]
   expect_true(all(is.na(se_sig[m$sigma_floor_binding])))
-  expect_true(all(is.finite(m$theta_se[!as.logical(m$theta_sig_ind)])))
+  # Parameters at a bound (the floored variance, and any transition
+  # probability within 1/n of 0 or 1) are held fixed; all others keep a
+  # standard error.
+  expect_true(all(m$se_fixed[as.logical(m$theta_sig_ind)][m$sigma_floor_binding]))
+  expect_true(all(is.finite(m$theta_se[!m$se_fixed])))
+  expect_true(all(is.na(m$theta_se[m$se_fixed])))
 })
 
 test_that("constrained EM ascends monotonically and keeps starts feasible", {

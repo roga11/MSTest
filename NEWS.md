@@ -1,3 +1,74 @@
+# MSTest 0.1.9.9016
+
+## Standard errors
+
+* The estimation functions and the test functions now compute standard errors
+  in the same way (`thetaSE()`).
+* Previously, when the Hessian could not be inverted, the package modified it
+  to make it invertible; in rare cases this step never finished (R appeared to
+  hang). The Hessian is no longer modified, and the package no longer depends
+  on `pracma`.
+* A parameter estimated at a bound is treated as known and has no standard
+  error (`NA`): a regime variance at the variance floor (for several series, the
+  whole covariance matrix of that regime), a transition probability at
+  `em_transition_constraint` or within `1/n` of 0 or 1 (`n` the number of
+  observations used in estimation), and the autoregressive coefficients when
+  `stationarity_constraint` is binding. The standard errors of the other
+  parameters are computed as if these values were known, so they do not
+  reflect the uncertainty about them. The new output `se_fixed` marks these
+  parameters.
+* If the likelihood is flat in some direction, only the parameters involved
+  get `NA`. If the reported point is not a local maximum, no standard error is
+  reported and a warning suggests more starting values (`use_diff_init`) or a
+  tighter tolerance (`thtol`, `ltol`). A warning is also given when a parameter
+  held at a bound would raise the likelihood by moving away from it, and when
+  some parameters are weakly identified. The new output `se_status` reports
+  which case applied.
+* The numerical Hessian no longer evaluates the likelihood at invalid
+  parameter values (probabilities outside the unit interval, covariance
+  matrices that are not positive definite).
+* The numerical step for a mean is now one tenth of the error standard
+  deviation of its series (the smallest across regimes), instead of one tenth
+  of the mean itself. Standard errors and the
+  "not a local maximum" verdict therefore no longer depend on where the data
+  are located: adding a constant to the series leaves them unchanged.
+  Previously, when the means were large compared with the spread of the data
+  (for example an index around 100 that moves by a few units), the standard
+  errors could be wrong by tens of percent, or missing. When the means are of
+  the same order as the spread, the standard errors change very little.
+* `se_method = "louis"` is no longer used automatically when the Hessian
+  cannot be inverted; it is computed only when requested. Its help page now
+  explains that these are the standard errors one would have if the regimes
+  were observed, which are usually smaller than the correct ones (in theory
+  never larger).
+* Apart from the new step for the means, standard errors are unchanged for
+  most fits. They change more when a parameter is
+  at a bound, when the Hessian is not negative definite, when a transition
+  probability is very close to 0 or 1, or when an estimated covariance matrix
+  is close to singular. `MMCLRTest()` results can change with them when the
+  null model has two or more regimes, because its search set is built from the
+  standard errors of the null estimate (`CI_union = TRUE`).
+* `nearPD_used` is kept in the output for compatibility and is always `FALSE`
+  (it reported whether the Hessian had been modified).
+
+## `MMCLRTest()`
+
+* `mdl_h0_mmc` is now a list with `theta`, `logLike` and `note`. It describes
+  the parameter value at which the maximized p-value is attained, which is not
+  an estimate, so it no longer carries standard errors, `AIC`, `BIC` or fitted
+  quantities. The null estimate and its standard errors remain in `mdl_h0`.
+
+## Other fixes
+
+* `HMmdl()` without exogenous regressors, given starting values through
+  `init_theta`, returned parameter index vectors (`theta_x_ind`,
+  `theta_sig_ind`, `theta_var_ind`) that were too long by one entry per series
+  and shifted, because a placeholder regressor coefficient
+  was kept. Anything that read them for such a model, such as the standard
+  errors, the variance-floor check and the `MMCLRTest()` search set, could act
+  on the wrong parameters. The placeholder is now dropped, as it already was
+  without `init_theta`.
+
 # MSTest 0.1.9.9015
 
 * The Markov-switching constructors (`HMmdl()`, `MSARmdl()`, `MSARXmdl()`,

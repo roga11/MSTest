@@ -321,9 +321,11 @@ simuMSVARX <- function(mdl_h0, burnin = 100){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
 #' 
@@ -479,9 +481,11 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
 #' 
@@ -594,7 +598,6 @@ ARmdl <- function(Y, p, control = list()){
   # get standard errors if 'con$getSE' is 'TRUE'
   if (con$getSE==TRUE){
     out <- thetaSE(out)
-    if (sc > 0) out <- .phi_margin_na_se(out)
   }
   return(out)
 }
@@ -644,9 +647,11 @@ ARmdl <- function(Y, p, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
 #' 
@@ -761,7 +766,6 @@ ARXmdl <- function(Y, p, Z, control = list()){
   # get standard errors if 'con$getSE' is 'TRUE'
   if (con$getSE==TRUE){
     out <- thetaSE(out)
-    if (sc > 0) out <- .phi_margin_na_se(out)
   }
   return(out)
 }
@@ -808,9 +812,11 @@ ARXmdl <- function(Y, p, Z, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
 #' 
@@ -955,9 +961,11 @@ VARmdl <- function(Y, p, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
 #' 
@@ -1078,7 +1086,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #' @param control List with model options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
-#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default) and \code{"louis"} (Louis 1982 expected-information); the Louis method is used automatically as a fallback when the Hessian is ill-conditioned.
+#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
@@ -1134,9 +1142,11 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
 #' }
@@ -1336,6 +1346,12 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
     }
+    # Without regressors the estimation routines return a placeholder betaZ;
+    # drop it as the multistart branches do, otherwise the parameter index
+    # vectors built below are too long and shifted.
+    if (is.null(Z)){
+      output$betaZ <- NULL
+    }
   }
   # ----- Obtain variables of interest
   q <- ncol(Y)
@@ -1435,19 +1451,10 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     NULL
   }
   if (con$getSE==TRUE){
-    if (identical(con$se_method, "louis")) {
-      out <- thetaSE_louis(out)
-    } else {
-      out <- thetaSE(out)
-      if (all(is.na(out$theta_se))) {
-        message("Hessian-based SEs failed; falling back to Louis (1982) method.")
-        out <- thetaSE_louis(out)
-      }
-    }
-    # Variance components at the floor are boundary estimates: their SEs are
-    # not interpretable under the asymptotic normal approximation -> NA.
-    out <- .floor_na_se(out)
-    out <- .P_bound_na_se(out)
+    # Parameters at a binding constraint (variance floor, transition bound,
+    # stationarity margin) are held fixed inside .compute_se(): they get NA and
+    # the other standard errors are those of the model with them fixed.
+    out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
   if (is.null(con$init_theta)){
     out$trace <- output_all
@@ -1467,7 +1474,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #' @param control List with model options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
-#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default) and \code{"louis"} (Louis 1982 expected-information); the Louis method is used automatically as a fallback when the Hessian is ill-conditioned.
+#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
@@ -1531,9 +1538,11 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
 #' }
@@ -1800,20 +1809,10 @@ MSARmdl <- function(Y, p, k, control = list()){
     NULL
   }
   if (con$getSE==TRUE){
-    if (identical(con$se_method, "louis")) {
-      out <- thetaSE_louis(out)
-    } else {
-      out <- thetaSE(out)
-      if (all(is.na(out$theta_se))) {
-        message("Hessian-based SEs failed; falling back to Louis (1982) method.")
-        out <- thetaSE_louis(out)
-      }
-    }
-    # Variance components at the floor are boundary estimates: their SEs are
-    # not interpretable under the asymptotic normal approximation -> NA.
-    out <- .floor_na_se(out)
-    out <- .P_bound_na_se(out)
-    out <- .phi_margin_na_se(out)
+    # Parameters at a binding constraint (variance floor, transition bound,
+    # stationarity margin) are held fixed inside .compute_se(): they get NA and
+    # the other standard errors are those of the model with them fixed.
+    out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
   if (is.null(con$init_theta)){
     out$trace <- output_all
@@ -1833,7 +1832,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #' @param control List with model options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
-#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default) and \code{"louis"} (Louis 1982 expected-information); the Louis method is used automatically as a fallback when the Hessian is ill-conditioned.
+#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
@@ -1898,9 +1897,11 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
 #' }
@@ -2165,20 +2166,10 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
     NULL
   }
   if (con$getSE==TRUE){
-    if (identical(con$se_method, "louis")) {
-      out <- thetaSE_louis(out)
-    } else {
-      out <- thetaSE(out)
-      if (all(is.na(out$theta_se))) {
-        message("Hessian-based SEs failed; falling back to Louis (1982) method.")
-        out <- thetaSE_louis(out)
-      }
-    }
-    # Variance components at the floor are boundary estimates: their SEs are
-    # not interpretable under the asymptotic normal approximation -> NA.
-    out <- .floor_na_se(out)
-    out <- .P_bound_na_se(out)
-    out <- .phi_margin_na_se(out)
+    # Parameters at a binding constraint (variance floor, transition bound,
+    # stationarity margin) are held fixed inside .compute_se(): they get NA and
+    # the other standard errors are those of the model with them fixed.
+    out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
   if (is.null(con$init_theta)){
     out$trace <- output_all
@@ -2198,7 +2189,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #' @param control List with optimization options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
-#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default) and \code{"louis"} (Louis 1982 expected-information); the Louis method is used automatically as a fallback when the Hessian is ill-conditioned.
+#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
@@ -2260,9 +2251,11 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
 #' }
@@ -2528,19 +2521,10 @@ MSVARmdl <- function(Y, p, k, control = list()){
     NULL
   }
   if (con$getSE==TRUE){
-    if (identical(con$se_method, "louis")) {
-      out <- thetaSE_louis(out)
-    } else {
-      out <- thetaSE(out)
-      if (all(is.na(out$theta_se))) {
-        message("Hessian-based SEs failed; falling back to Louis (1982) method.")
-        out <- thetaSE_louis(out)
-      }
-    }
-    # Variance components at the floor are boundary estimates: their SEs are
-    # not interpretable under the asymptotic normal approximation -> NA.
-    out <- .floor_na_se(out)
-    out <- .P_bound_na_se(out)
+    # Parameters at a binding constraint (variance floor, transition bound,
+    # stationarity margin) are held fixed inside .compute_se(): they get NA and
+    # the other standard errors are those of the model with them fixed.
+    out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
   if (is.null(con$init_theta)){
     out$trace <- output_all
@@ -2562,7 +2546,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #' @param control List with optimization options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
-#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default) and \code{"louis"} (Louis 1982 expected-information); the Louis method is used automatically as a fallback when the Hessian is ill-conditioned.
+#'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
@@ -2625,9 +2609,11 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'   \item logLike: log-likelihood.
 #'   \item AIC: Akaike information criterion.
 #'   \item BIC: Bayesian (Schwarz) information criterion.
-#'   \item Hess: Hessian matrix. Approximated using \code{\link[numDeriv]{hessian}} and only returned if \code{getSE=TRUE}.
-#'   \item info_mat: Information matrix. Computed as the inverse of \code{-Hess}. If matrix is not PD then nearest PD matrix is obtained using \code{\link[pracma]{nearest_spd}}. Only returned if \code{getSE=TRUE}.
-#'   \item nearPD_used: Boolean determining whether \code{nearPD} function was used on \code{info_mat} if \code{TRUE} or not if \code{FALSE}. Only returned if \code{getSE=TRUE}.
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
+#'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
+#'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
 #' }
@@ -2896,19 +2882,10 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     NULL
   }
   if (con$getSE==TRUE){
-    if (identical(con$se_method, "louis")) {
-      out <- thetaSE_louis(out)
-    } else {
-      out <- thetaSE(out)
-      if (all(is.na(out$theta_se))) {
-        message("Hessian-based SEs failed; falling back to Louis (1982) method.")
-        out <- thetaSE_louis(out)
-      }
-    }
-    # Variance components at the floor are boundary estimates: their SEs are
-    # not interpretable under the asymptotic normal approximation -> NA.
-    out <- .floor_na_se(out)
-    out <- .P_bound_na_se(out)
+    # Parameters at a binding constraint (variance floor, transition bound,
+    # stationarity margin) are held fixed inside .compute_se(): they get NA and
+    # the other standard errors are those of the model with them fixed.
+    out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
   if (is.null(con$init_theta)){
     out$trace <- output_all

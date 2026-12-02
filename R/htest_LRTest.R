@@ -1168,7 +1168,7 @@ MMC_bounds <- function(mdl_h0, con){
 #' \itemize{
 #'   \item mdl_h0: List with restricted model attributes.
 #'   \item mdl_h1: List with unrestricted model attributes.
-#'   \item mdl_h0_mmc: List with restricted model attributes at the maximizing nuisance parameter values.
+#'   \item mdl_h0_mmc: List describing the parameter value at which the maximized Monte Carlo p-value is attained (or, when \code{box_boundary = "face"}, the boundary projection): \code{theta} (the parameter value, also returned as \code{theta_h0}), \code{logLike} (the log-likelihood of the null model there) and \code{note}. This value is not an estimate, so no standard errors or fitted quantities are reported for it; the null estimate and its standard errors are in \code{mdl_h0}. To simulate from it, use \code{simuMdl(mdledit(mdl_h0, theta_h0, p, q, k0, exog), p, q, k0, burnin, exog)}, where \code{q} is the number of series, \code{exog} is \code{TRUE} when \code{Z} was supplied, and \code{burnin} is the burn-in length (\code{control$burnin}).
 #'   \item mdl_h1_mmc: List with unrestricted model attributes (same as \code{mdl_h1}).
 #'   \item LRT_0: Value of test statistic from observed data.
 #'   \item pval: Maximized p-value of the Maximized Monte Carlo Likelihood Ratio Test.
@@ -1763,13 +1763,13 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   theta_h1 <- mdl_h1$theta
   names(theta_h0) <- names(mdl_h0$theta)
   names(theta_h1) <- names(mdl_h1$theta)
-  mdl_h0_mmc <- mdledit(mdl_h0, theta_h0, p, q, k0, exog)
-  mdl_h0_mmc$logLike <- logLik(mdl_h0_mmc)
-  mdl_h0_mmc$AIC <- stats::AIC(mdl_h0_mmc)
-  mdl_h0_mmc$BIC <- stats::BIC(mdl_h0_mmc)
-  if (mdl_h0$control$getSE==TRUE){
-    mdl_h0_mmc <- thetaSE(mdl_h0_mmc)
-  }
+  # theta_h0 maximizes the Monte Carlo p-value (or is the boundary projection).
+  # It is not an estimate, so it is returned as a plain list: the parameter
+  # value and the log-likelihood there, without standard errors or fitted
+  # quantities. The estimate and its standard errors are in mdl_h0.
+  mdl_h0_mmc <- list(theta = theta_h0,
+                     logLike = as.numeric(logLik(mdledit(mdl_h0, theta_h0, p, q, k0, exog))),
+                     note = "Parameter value at which the maximized Monte Carlo p-value is attained (or the boundary projection). It is not an estimate: no standard errors or fitted quantities are reported for it. The null estimate and its standard errors are in 'mdl_h0'.")
   # ----- Reported test statistic: the FIXED observed LRT_0 computed above from the
   #       observed-data fits (Dufour 2006), NOT recomputed at the optimized nuisance value.
   # ----- Search diagnostics (harvest): the realized box, an exact evaluation

@@ -61,7 +61,7 @@ List of class \code{MMCLRTest} (\code{S3} object) with attributes including:
 \itemize{
   \item mdl_h0: List with restricted model attributes.
   \item mdl_h1: List with unrestricted model attributes.
-  \item mdl_h0_mmc: List with restricted model attributes at the maximizing nuisance parameter values.
+  \item mdl_h0_mmc: List describing the parameter value at which the maximized Monte Carlo p-value is attained (or, when \code{box_boundary = "face"}, the boundary projection): \code{theta} (the parameter value, also returned as \code{theta_h0}), \code{logLike} (the log-likelihood of the null model there) and \code{note}. This value is not an estimate, so no standard errors or fitted quantities are reported for it; the null estimate and its standard errors are in \code{mdl_h0}. To simulate from it, use \code{simuMdl(mdledit(mdl_h0, theta_h0, p, q, k0, exog), p, q, k0, burnin, exog)}, where \code{q} is the number of series, \code{exog} is \code{TRUE} when \code{Z} was supplied, and \code{burnin} is the burn-in length (\code{control$burnin}).
   \item mdl_h1_mmc: List with unrestricted model attributes (same as \code{mdl_h1}).
   \item LRT_0: Value of test statistic from observed data.
   \item pval: Maximized p-value of the Maximized Monte Carlo Likelihood Ratio Test.

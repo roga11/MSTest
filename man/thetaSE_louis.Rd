@@ -2,33 +2,40 @@
 % Please edit documentation in R/helperfuncs.R
 \name{thetaSE_louis}
 \alias{thetaSE_louis}
-\title{Louis (1982) standard errors for Markov-switching models}
+\title{Complete-data standard errors for Markov switching models}
 \usage{
 thetaSE_louis(mdl)
 }
 \arguments{
-\item{mdl}{List with model properties (output from an MS model constructor).
-Must contain \code{theta}, \code{St} (smoothed probabilities), and model-specific fields.}
+\item{mdl}{List with model properties (output from a Markov switching model
+constructor).}
 }
 \value{
-List provided as input with additional attributes \code{theta_se}, \code{info_mat},
+The list \code{mdl} with the elements described in \code{\link{thetaSE}},
   and \code{louis_used = TRUE}.
 }
 \description{
-Computes standard errors using the expected complete-data information
-matrix \code{B} from Louis (1982). \code{B = -Hessian(Q)}, where \code{Q(theta)}
-is the expected complete-data log-likelihood (the EM Q-function), evaluated at the
-converged parameter values with smoothed state probabilities held fixed.
+Computes the standard errors one would have if the regimes were
+observed. In theory, at the maximum of the likelihood, they are no larger than
+the usual (Hessian-based) standard errors (Louis, 1982); in practice they are
+usually smaller, sometimes much smaller when the regimes are hard to tell
+apart, and occasionally larger for transition probabilities, because the
+estimate is not exactly that maximum. They also report finite values for parameters the data do not
+identify. Use them only as a diagnostic, or when Hessian-based standard errors
+are not available, and report them as complete-data standard errors. They are
+computed only on request (\code{se_method = "louis"} in the model's
+\code{control} list).
 
-The complete-data information \code{B} is typically better conditioned than the
-observed-data Hessian. Since \code{I_obs = B - M} where \code{M >= 0} is the
-missing information, \code{B >= I_obs} (PSD), so \code{B^{-1}} slightly
-underestimates the true variance. The SEs are therefore slightly optimistic but
-numerically more stable, especially for weakly identified models.
+Technically, the matrix inverted is \code{B = -Hessian(Q)}, where \code{Q} is
+the expected complete-data log-likelihood (the function maximized at each EM
+step) with the smoothed regime probabilities held fixed. Louis (1982) shows that
+the observed information equals \code{B} minus the information lost by not
+observing the regimes; that second term is not subtracted here, so, in theory,
+\code{B^{-1}} is a lower bound on the covariance. Parameters at a bound are
+treated as in \code{\link{thetaSE}}.
 }
 \references{
 Louis, T. A. (1982). "Finding the Observed Information Matrix
   When Using the EM Algorithm." \emph{Journal of the Royal Statistical Society,
   Series B}, 44(2), 226-233.
 }
-\keyword{internal}

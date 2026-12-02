@@ -133,76 +133,110 @@ argrid_MSVARmdl <- function(mu, sigma, k, ar, msmu, msvar){
 
 
 
-#' @title Theta standard errors
+#' @title Standard errors of the parameters
 #'
-#' @description This function computes the standard errors of the parameters in vector theta. This is done using an approximation of the Hessian matrix (using \code{\link[numDeriv]{hessian}} and \code{nearPD} if \code{info_mat} is not PD).
+#' @description Computes standard errors of the parameters in \code{theta} from the
+#' numerical Hessian of the log-likelihood (\code{\link[numDeriv]{hessian}}). All
+#' model constructors and all test functions use this routine.
 #'
-#' For Markov switching models (k > 1), a reduced parameterization is used for the
-#' transition matrix P to avoid rank deficiency. The k x k transition matrix has k
-#' column-sum constraints, so only k(k-1) entries are free. The Hessian is computed
-#' w.r.t. these free entries, and SEs for the constrained entries are obtained via the
-#' delta method. See Krolzig (1997, Sections 6.3.2 and 6.6).
+#' \strong{Parameters estimated at a bound.} A parameter whose estimate sits at a
+#' bound is treated as known and has no standard error (\code{NA}; \code{se_fixed}
+#' is \code{TRUE}). This applies to
+#' \itemize{
+#'   \item a regime variance at the variance floor (\code{em_variance_constraint});
+#'     for several series the whole covariance matrix of that regime;
+#'   \item a transition probability at the bound set by
+#'     \code{em_transition_constraint}, or within \code{1/n} of 0 or 1, where
+#'     \code{n} is the number of observations used in estimation (fewer than one
+#'     such transition is then expected in the sample, so the data cannot
+#'     distinguish the estimate from the bound); a column of the transition matrix
+#'     left with a single other entry is then fixed as well, since its columns sum
+#'     to one;
+#'   \item all autoregressive coefficients, when the constraint set by
+#'     \code{stationarity_constraint} is binding.
+#' }
+#' The standard errors of the other parameters are computed as if these values
+#' were known. They ignore the uncertainty about the parameters at a bound and
+#' are never larger than the standard errors that would account for it, so they
+#' can understate the uncertainty when the true value is near the bound. At a
+#' bound the usual normal approximation does not hold, so no Wald inference is
+#' available for those parameters (Self and Liang, 1987; Andrews, 1999). The Monte Carlo tests of
+#' this package do not rely on these standard errors, except that
+#' \code{\link{MMCLRTest}} uses them to build its search set when
+#' \code{CI_union = TRUE}.
 #'
-#' @param mdl List with model properties
+#' \strong{The other parameters.} If minus the Hessian of the remaining parameters
+#' is positive definite it is inverted (\code{se_status = "regular"}); a warning
+#' is given when it is close to singular. If the log-likelihood is flat in some
+#' direction (\code{"flat"}), the parameters involved in that direction are not
+#' identified and get \code{NA}; the others keep their standard errors. If the
+#' reported point is not a local maximum (\code{"not_maximum"}), no standard error
+#' is reported and a warning suggests more starting values or a tighter
+#' tolerance. If the log-likelihood cannot be evaluated near the estimate
+#' (\code{"nonfinite"}), no standard error is reported. The Hessian is never
+#' modified to make it invertible.
 #'
-#' @return List provided as input with additional attributes \code{HESS},\code{theta_se}, \code{info_mat}, and \code{nearPD_used}.
+#' \strong{Numerical derivatives.} The step used for a transition probability
+#' close to 0 or 1, and for a covariance matrix close to singular, is reduced so
+#' that the log-likelihood is evaluated only at valid parameter values
+#' (probabilities in the unit interval, positive definite covariance matrices).
+#' The step for a mean is one tenth of the error standard deviation of its
+#' series (the smallest across regimes), so the standard errors do not change when a
+#' constant is added to the data.
 #'
-#' @keywords internal
+#' For Markov switching models the columns of the transition matrix sum to one,
+#' so one entry per column is a function of the others; the Hessian is taken with
+#' respect to the free entries and the standard errors of all entries follow from
+#' that linear relation (Krolzig, 1997, Sections 6.3.2 and 6.6).
+#'
+#' @param mdl List with model properties.
+#'
+#' @return List provided as input with additional elements:
+#' \itemize{
+#'   \item Hess: Hessian of the log-likelihood with respect to the free parameters
+#'     (parameters at a bound excluded and, for Markov switching models, one
+#'     transition probability per column excluded); see \code{se_free_map}.
+#'   \item info_mat: covariance matrix of all of \code{theta} (despite its name,
+#'     not the information matrix); \code{NA} for parameters without a standard error.
+#'   \item theta_se: standard errors of \code{theta}.
+#'   \item se_status: \code{"regular"}, \code{"flat"}, \code{"not_maximum"} or
+#'     \code{"nonfinite"}, as described above.
+#'   \item se_fixed: logical vector, \code{TRUE} for parameters at a bound.
+#'   \item se_free_map: when some parameters are at a bound, the matrix \code{J}
+#'     with \code{theta = J x + b} relating \code{theta} to the free parameters
+#'     \code{x} of \code{Hess}. \code{NULL} when no parameter is at a bound:
+#'     \code{Hess} is then taken with respect to all of \code{theta} for a model
+#'     with one regime, and for a Markov switching model with respect to
+#'     \code{theta} without one transition probability per column (the last
+#'     entry of each column, the first entry of the last column), which the
+#'     column sum determines.
+#'   \item nearPD_used: always \code{FALSE}; kept for compatibility (it reported
+#'     whether the Hessian had been modified, which no longer happens).
+#' }
+#'
+#' @references Andrews, D. W. K. (1999). "Estimation When a Parameter Is on a Boundary." \emph{Econometrica}, 67(6), 1341-1383.
+#' @references Krolzig, H.-M. (1997). \emph{Markov-Switching Vector Autoregressions}. Springer.
+#' @references Self, S. G., & Liang, K.-Y. (1987). "Asymptotic Properties of Maximum Likelihood Estimators and Likelihood Ratio Tests under Nonstandard Conditions." \emph{Journal of the American Statistical Association}, 82(398), 605-610.
 #'
 #' @export
 thetaSE <- function(mdl){
-  k <- if (!is.null(mdl$k)) mdl$k else 1L
-  if (k > 1L && inherits(mdl, c("HMmdl", "MSARmdl", "MSVARmdl"))) {
-    return(.thetaSE_reduced(mdl))
-  }
-  Hess <- getHessian(mdl)
-  nearPD_used <- FALSE
-  if (any(!is.finite(Hess))) {
-    warning("Hessian contains non-finite values; standard errors cannot be computed.")
-    mdl$Hess <- Hess
-    mdl$theta_se <- rep(NA_real_, length(mdl$theta))
-    mdl$info_mat <- matrix(NA_real_, nrow(Hess), ncol(Hess))
-    mdl$nearPD_used <- nearPD_used
-    return(mdl)
-  }
-  cond_num <- tryCatch(kappa(-Hess, exact = FALSE), error = function(e) Inf)
-  if (cond_num > 1e10)
-    warning("Ill-conditioned Hessian (cond. number approx. ", format(cond_num, scientific = TRUE, digits = 2),
-            "); standard errors may be unreliable.")
-  info_mat <- tryCatch(solve(-Hess),
-                       error = function(e) matrix(NA_real_, nrow(Hess), ncol(Hess)))
-  if (any(!is.finite(info_mat)) || any(diag(info_mat) < 0)) {
-    info_mat <- tryCatch(solve(pracma::nearest_spd(-Hess)),
-                         error = function(e) matrix(NA_real_, nrow(Hess), ncol(Hess)))
-    nearPD_used <- TRUE
-  }
-  mdl$Hess <- Hess
-  mdl$theta_se <- sqrt(pmax(diag(info_mat), 0))
-  mdl$info_mat <- info_mat
-  mdl$nearPD_used <- nearPD_used
-  return(mdl)
+  .compute_se(mdl, "hessian")
 }
 
 # ============================================================================== #
-# Reduced parameterization helpers for transition matrix P (Krolzig 1997, Sec. 6.3.2)
+# Free coordinates of the transition matrix (Krolzig 1997, Sec. 6.3.2)
 # ============================================================================== #
 #
-# The k x k transition matrix P is column-stochastic (columns sum to 1). This means
-# only k(k-1) of the k^2 entries are free. Computing the Hessian w.r.t. all k^2
-# entries produces a rank-deficient matrix. The fix: project the full Hessian to the
-# k(k-1)-dimensional free parameter space, invert there, then expand back.
+# The k x k transition matrix P is column-stochastic, so only k(k-1) of its k^2
+# entries are free. theta_full = J * theta_free + b is a LINEAR map, so the
+# Hessian in free coordinates is J' H J (chain rule, exact) and the covariance
+# of all entries is J V_free J' (exact for a linear map).
 #
-# Since theta_full = J * theta_free + b is a LINEAR mapping, the chain rule gives
-# H_reduced = J' H_full J (exact, no approximation). SEs for constrained entries
-# are recovered via V_full = J V_free J' (delta method, exact for linear constraints).
-# See Krolzig (1997, Sec. 6.6.1-6.6.2).
-#
-# Drop pattern (preserves all diagonal/persistence entries as free):
-#   Columns 1 to k-1: drop P[k, j] (last row)
-#   Column k: drop P[1, k] (first row)
+# Standard choice of the dependent entry (keeps every diagonal entry free):
+#   Columns 1 to k-1: P[k, j] (last row);  Column k: P[1, k] (first row)
 # ============================================================================== #
 
-# Compute the reduced parameterization setup: Jacobian J and index mappings
+# Jacobian J and index maps for the standard free coordinates
 .reduced_P_setup <- function(k, npar) {
   P_start <- npar - k * k + 1L
   # P[i,j] at block position (j-1)*k + i (column-major)
@@ -241,48 +275,532 @@ thetaSE <- function(mdl){
   )
 }
 
-# thetaSE with reduced parameterization for MS models
-# Projects the full Hessian to the free-parameter subspace via J' H J
-.thetaSE_reduced <- function(mdl) {
-  theta <- mdl$theta
+# ============================================================================== #
+# Standard errors: one routine for every model class and every caller
+# ============================================================================== #
+
+# TRUE for a fitted Markov switching model (k > 1 regimes).
+.se_is_ms <- function(mdl){
+  k <- if (!is.null(mdl$k)) mdl$k else 1L
+  k > 1L && inherits(mdl, c("HMmdl", "MSARmdl", "MSVARmdl"))
+}
+
+# Log-likelihood of the model as a function of theta alone.
+.se_loglik_fn <- function(mdl){
+  exog <- !is.null(mdl$control$Z)
+  if (.se_is_ms(mdl)){
+    k <- mdl$k
+    if (inherits(mdl, "HMmdl"))   return(function(th) logLike_HMmdl(th, mdl, k))
+    if (inherits(mdl, "MSARmdl")) return(if (exog) function(th) logLike_MSARXmdl(th, mdl, k)
+                                         else function(th) logLike_MSARmdl(th, mdl, k))
+    return(if (exog) function(th) logLike_MSVARXmdl(th, mdl, k)
+           else function(th) logLike_MSVARmdl(th, mdl, k))
+  }
+  if (inherits(mdl, "Nmdl"))  return(function(th) logLike_Nmdl(th, mdl))
+  if (inherits(mdl, "ARmdl")) return(if (exog) function(th) logLike_ARXmdl(th, mdl)
+                                     else function(th) logLike_ARmdl(th, mdl))
+  if (inherits(mdl, "VARmdl")) return(if (exog) function(th) logLike_VARXmdl(th, mdl)
+                                      else function(th) logLike_VARmdl(th, mdl))
+  stop("standard errors are not available for an object of class '", class(mdl)[1], "'.")
+}
+
+# Parameters estimated at a bound (logical, one per element of theta), judged
+# from the current values in theta. These are held fixed: no standard error,
+# and they are left out of the matrix that is inverted, so the other standard
+# errors are those of the model with these parameters known.
+#   - regime variance (covariance block) at the variance floor;
+#   - transition probability at a user bound (em_transition_constraint);
+#   - transition probability within 1/n of 0 or 1: fewer than one such
+#     transition is expected in a sample of n observations, so the data cannot
+#     tell the value from the bound;
+#   - autoregressive coefficients at the stationarity margin (the margin is one
+#     restriction on the whole block, so the block is held fixed);
+#   - a transition-matrix column with fewer than two entries left: the last
+#     entry is determined by the column sum.
+.se_fixed_set <- function(mdl){
+  npar  <- length(mdl$theta)
+  th    <- as.numeric(mdl$theta)
+  fixed <- rep(FALSE, npar)
+  ms    <- .se_is_ms(mdl)
+  k     <- if (ms) mdl$k else 1L
+  q     <- if (is.null(mdl$q)) 1L else mdl$q
+  # Variance floor: recomputed from theta with the stored floor value, so a
+  # model whose parameters were edited (e.g. by mdledit()) is judged at its
+  # current values. A covariance matrix at the floor (one eigenvalue
+  # restriction) is held fixed as a whole block.
+  floor_val <- mdl$sigma_floor
+  # Index vectors whose length differs from theta cannot be mapped to
+  # parameters; such entries are then not checked.
+  ok_ind <- function(v) !is.null(v) && length(v) == npar
+  if (isTRUE(floor_val > 0) && ok_ind(mdl$theta_sig_ind)){
+    ind <- which(as.numeric(mdl$theta_sig_ind) == 1)
+    bs  <- if (q > 1L) q * (q + 1L) / 2L else 1L
+    if (length(ind) > 0L && length(ind) %% bs == 0L){
+      tol <- floor_val * (1 + 1e-6)
+      for (b in seq_len(length(ind) / bs)){
+        bp <- ind[((b - 1L) * bs + 1L):(b * bs)]
+        v  <- th[bp]
+        at_floor <- if (bs == 1L) v <= tol else {
+          S <- covar_unvech(v, q)
+          min(eigen((S + t(S)) / 2, symmetric = TRUE, only.values = TRUE)$values) <= tol
+        }
+        if (isTRUE(at_floor)) fixed[bp] <- TRUE
+      }
+    }
+  }
+  # Stationarity margin: recomputed from theta. A stored NA means the margin
+  # could not be applied (unidentified autoregressive block): nothing is fixed.
+  delta <- mdl$stationarity_constraint
+  if (is.null(delta)) delta <- mdl$control[["stationarity_constraint"]]
+  if (isTRUE(delta > 0) && ok_ind(mdl$theta_phi_ind) && !identical(mdl$phi_constraint_binding, NA)){
+    phi_ind <- which(as.numeric(mdl$theta_phi_ind) == 1)
+    if (length(phi_ind) > 0L && isTRUE(.phi_margin_binding(th[phi_ind], delta)))
+      fixed[phi_ind] <- TRUE
+  }
+  if (ms){
+    Pind <- (npar - k * k + 1L):npar
+    Pv   <- th[Pind]
+    fP   <- rep(FALSE, k * k)
+    # user bound (EM fits only, as in estimation), recomputed from theta
+    if (!is.null(mdl$P_constraint_binding)){
+      b <- .P_bound_binding(matrix(Pv, k, k), mdl$em_transition_constraint)
+      if (!is.null(b)) fP <- fP | as.vector(b)
+    }
+    n <- mdl$n
+    if (!is.null(n) && is.finite(n) && n > 0) fP <- fP | (pmin(Pv, 1 - Pv) < 1 / n)
+    for (j in seq_len(k)){
+      col <- ((j - 1L) * k + 1L):(j * k)
+      if (sum(!fP[col]) < 2L) fP[col] <- TRUE
+    }
+    fixed[Pind] <- fP
+  }
+  fixed
+}
+
+# Linear map theta = J x + b from the free coordinates x (the parameters that
+# are neither fixed nor determined by a column sum) to theta. In each
+# transition-matrix column the dependent entry is the standard one when it is
+# not fixed, otherwise the largest entry that is not fixed (the covariance of
+# theta does not depend on this choice). With nothing fixed, J is the standard
+# map of .reduced_P_setup(). Linear models have no dependent entries.
+.se_free_map <- function(mdl, fixed){
+  npar <- length(mdl$theta)
+  th   <- as.numeric(mdl$theta)
+  dep  <- integer(0)
+  if (.se_is_ms(mdl)){
+    k <- mdl$k
+    if (!any(fixed)){
+      setup <- .reduced_P_setup(k, npar)
+      return(list(J = setup$J, free_theta = setup$free_theta, dep = setup$drop_theta,
+                  x0 = th[setup$free_theta], b = th - as.numeric(setup$J %*% th[setup$free_theta])))
+    }
+    std_drop <- .reduced_P_setup(k, npar)$drop_theta
+    P_start  <- npar - k * k + 1L
+    cols <- lapply(seq_len(k), function(j) P_start + ((j - 1L) * k + 1L):(j * k) - 1L)
+    dep_of <- vector("list", k)
+    for (j in seq_len(k)){
+      nf <- cols[[j]][!fixed[cols[[j]]]]
+      if (length(nf) == 0L) next
+      d <- intersect(std_drop, nf)
+      if (length(d) == 0L) d <- nf[which.max(th[nf])]
+      dep_of[[j]] <- list(dep = d, free = setdiff(nf, d))
+      dep <- c(dep, d)
+    }
+  }
+  free_theta <- setdiff(which(!fixed), dep)
+  J <- matrix(0, npar, length(free_theta))
+  for (idx in seq_along(free_theta)) J[free_theta[idx], idx] <- 1
+  if (length(dep) > 0L){
+    for (ci in dep_of){
+      if (is.null(ci)) next
+      J[ci$dep, match(ci$free, free_theta)] <- -1
+    }
+  }
+  x0 <- th[free_theta]
+  list(J = J, free_theta = free_theta, dep = dep, x0 = x0,
+       b = th - as.numeric(J %*% x0))
+}
+
+# Finite-difference steps for numDeriv::hessian(). numDeriv uses, for each
+# coordinate, h = |d x| + eps 1(|x| < zero.tol) (defaults d = 0.1, eps = 1e-4,
+# zero.tol about 1.8e-5) and evaluates the log-likelihood at theta +/- h_i e_i
+# and theta +/- (h_i e_i + h_j e_j). These functions return per-coordinate d
+# and eps so that every evaluation stays inside the parameter space:
+#   - a transition probability p uses h = 0.01 p, the default for these
+#     entries, unless that is smaller than 1e-4 (the second difference is then
+#     dominated by rounding error) or larger than half the distance to 0 and to
+#     1 or a quarter of the dependent entry of the same column;
+#   - a mean uses h = 0.1 s, with s the error standard deviation of its series
+#     (the smallest across regimes), so the step does not depend on where the
+#     data are located (see .se_mean_steps());
+#   - a covariance matrix keeps the default step unless an evaluation would not
+#     be positive definite (see .se_cov_steps()).
+# Other coordinates (autoregressive and regressor coefficients, variances) keep
+# the default relative step, which does not depend on the location of the data
+# and scales with their units.
+.se_zero_tol <- function() sqrt(.Machine$double.eps / 7e-7)
+
+# Step arguments for the means. The default relative step, 0.1 |mu|, depends on
+# where the data are located: adding a constant c to the series moves every mean
+# by c and leaves the likelihood otherwise unchanged, but changes the step. The
+# step is set instead to 0.1 s, with s the error standard deviation of the
+# mean's series (the square root of its variance parameter, the smallest across
+# regimes): a step that does not depend on the location of the data and scales
+# with their units. Means are stored series by series
+# (regime by regime when they switch), so the i-th mean belongs to series
+# ((i - 1) mod q) + 1. 'pos' are the positions in theta of the perturbed
+# coordinates; d and eps are their step arguments. Without a usable variance the
+# default step is kept.
+.se_mean_steps <- function(mdl, pos, d, eps){
+  out <- list(d = d, eps = eps)
+  mu_ind  <- as.numeric(mdl$theta_mu_ind)
+  var_ind <- as.numeric(mdl$theta_var_ind)
+  th <- as.numeric(mdl$theta)
+  if (length(mu_ind) != length(th) || length(var_ind) != length(th)) return(out)
+  q <- if (is.null(mdl$q)) 1L else as.integer(mdl$q)
+  mu_pos  <- which(mu_ind != 0)
+  var_val <- th[var_ind != 0]
+  if (length(mu_pos) == 0L || length(var_val) == 0L || length(var_val) %% q != 0L) return(out)
+  # Variances are stored block by block (one block per regime when they switch),
+  # each block listing the q series in order.
+  v <- apply(matrix(var_val, ncol = q, byrow = TRUE), 2, min)
+  s <- ifelse(is.finite(v) & v > 0, sqrt(pmax(v, 0)), NA_real_)
+  zt <- .se_zero_tol()
+  for (i in seq_along(mu_pos)){
+    m <- match(mu_pos[i], pos)
+    if (is.na(m)) next
+    h <- 0.1 * s[((i - 1L) %% q) + 1L]
+    if (!is.finite(h) || h <= 0) next
+    x <- abs(th[mu_pos[i]])
+    if (!is.finite(x)) next
+    if (x >= zt){ out$d[m] <- h / x }else{ out$d[m] <- 0; out$eps[m] <- h }
+  }
+  out
+}
+
+.se_P_step <- function(p, p_dep = NA_real_){
+  cap <- min(0.5 * p, 0.5 * (1 - p), if (is.finite(p_dep)) 0.25 * p_dep else Inf)
+  min(max(0.01 * p, 1e-4), cap)
+}
+
+# Step arguments (d, eps) for one transition probability p with step h.
+.se_P_args <- function(p, h){
+  if (!is.finite(p) || p <= 0 || p >= 1 || !is.finite(h)) return(c(0.01, 1e-4))
+  if (p < .se_zero_tol()) return(c(0, h))
+  c(if (identical(h, 0.01 * p)) 0.01 else h / p, 1e-4)
+}
+
+# Covariance blocks (q > 1). The largest evaluation points of each block
+# (theta +/- (h_i e_i + h_j e_j) for every pair i <= j in the block, both
+# signs) are checked; the smaller Richardson steps lie on the segments from
+# theta to these points and stay inside the convex set of positive definite
+# matrices. Pairs with coordinates outside the block move the block by a
+# single-coordinate step, which is among the points checked. If any point is
+# not positive definite, d and eps of that block are halved until all are,
+# then reduced by a further factor of 4.
+# 'pos' are the positions in theta of the perturbed coordinates; d and eps
+# are their step arguments.
+.se_cov_steps <- function(mdl, pos, d, eps){
+  q <- if (is.null(mdl$q)) 1L else mdl$q
+  out <- list(d = d, eps = eps)
+  if (q <= 1L || is.null(mdl$theta_sig_ind) || length(mdl$theta_sig_ind) != length(mdl$theta)) return(out)
+  th  <- as.numeric(mdl$theta)
+  sig <- which(as.numeric(mdl$theta_sig_ind) == 1)
+  bs  <- q * (q + 1L) / 2L
+  if (length(sig) %% bs != 0L) return(out)
+  zt <- .se_zero_tol()
+  pd <- function(v) {
+    S <- covar_unvech(v, q)
+    ev <- eigen((S + t(S)) / 2, symmetric = TRUE, only.values = TRUE)$values
+    all(is.finite(ev)) && min(ev) > 0
+  }
+  for (b in seq_len(length(sig) / bs)){
+    bp <- sig[((b - 1L) * bs + 1L):(b * bs)]
+    m  <- match(bp, pos)
+    if (all(is.na(m))) next
+    x  <- th[bp]
+    if (!pd(x)) next
+    mm <- m[!is.na(m)]
+    for (it in seq_len(60L)){
+      h <- rep(0, bs)
+      h[!is.na(m)] <- abs(d[mm] * x[!is.na(m)]) + eps[mm] * (abs(x[!is.na(m)]) < zt)
+      ok <- TRUE
+      for (i in seq_len(bs)){
+        for (j in i:bs){
+          e <- rep(0, bs); e[i] <- h[i]; if (j != i) e[j] <- e[j] + h[j]
+          if (!pd(x + e) || !pd(x - e)){ ok <- FALSE; break }
+        }
+        if (!ok) break
+      }
+      if (ok){
+        # A step that only just keeps the evaluations positive definite still
+        # lies where the log-likelihood changes rapidly (truncation error); once
+        # a reduction was needed, the step is reduced by a further factor of 4.
+        if (it > 1L){ d[mm] <- d[mm] / 4; eps[mm] <- eps[mm] / 4 }
+        break
+      }
+      d[mm] <- d[mm] / 2
+      eps[mm] <- eps[mm] / 2
+    }
+  }
+  list(d = d, eps = eps)
+}
+
+# Step arguments for the Hessian with respect to every element of theta.
+.se_steps_full <- function(mdl){
+  th   <- as.numeric(mdl$theta)
+  npar <- length(th)
+  d    <- rep(0.1, npar)
+  eps  <- rep(1e-4, npar)
+  if (.se_is_ms(mdl)){
+    P_start <- npar - mdl$k^2 + 1L
+    for (i in P_start:npar){
+      a <- .se_P_args(th[i], .se_P_step(th[i]))
+      d[i] <- a[1]; eps[i] <- a[2]
+    }
+  }
+  st <- .se_mean_steps(mdl, seq_len(npar), d, eps)
+  .se_cov_steps(mdl, seq_len(npar), st$d, st$eps)
+}
+
+# numDeriv method.args from step arguments: eps is passed only when it
+# differs from the default.
+.se_margs <- function(st){
+  if (all(st$eps == 1e-4)) list(d = st$d) else list(d = st$d, eps = st$eps)
+}
+
+# Step arguments in the free coordinates of 'map' (see .se_free_map()).
+.se_step_sizes <- function(mdl, map){
+  th  <- as.numeric(mdl$theta)
+  nf  <- length(map$free_theta)
+  st  <- .se_mean_steps(mdl, map$free_theta, rep(0.1, nf), rep(1e-4, nf))
+  st  <- .se_cov_steps(mdl, map$free_theta, st$d, st$eps)
+  if (!.se_is_ms(mdl)) return(st)
+  npar <- length(th); k <- mdl$k
+  P_start <- npar - k * k + 1L
+  for (i in which(map$free_theta >= P_start)){
+    pos <- map$free_theta[i]; p <- th[pos]
+    col <- (pos - P_start) %/% k
+    dep <- map$dep[(map$dep - P_start) %/% k == col]
+    a <- .se_P_args(p, .se_P_step(p, if (length(dep) == 1L) th[dep] else NA_real_))
+    st$d[i] <- a[1]; st$eps[i] <- a[2]
+  }
+  st
+}
+
+# Inverse of an information matrix A (minus the Hessian in free coordinates),
+# with the status of the point:
+#   "regular"     A is positive definite: ordinary inverse.
+#   "flat"        A is positive semi-definite with a direction of zero
+#                 curvature: generalized inverse on the remaining directions;
+#                 a linear function of the parameters has a finite variance
+#                 only if it does not load on a flat direction (see
+#                 .info_identified()).
+#   "not_maximum" A has a direction of negative curvature: the point is not a
+#                 local maximum and no variance is defined.
+#   "nonfinite"   A has non-finite entries.
+# Classification uses A scaled to unit diagonal, whose eigenvalues do not depend
+# on the units of the parameters; tau separates zero from non-zero given the
+# accuracy of a numerical Hessian (relative error of order 1e-8). A direction
+# below the threshold is dropped, never replaced by a small positive number.
+.info_inverse <- function(A, tau = 1e-6){
+  m <- nrow(A)
+  out <- list(V = matrix(NA_real_, m, m), status = "nonfinite", null_basis = NULL,
+              scale = rep(NA_real_, m), zero = rep(FALSE, m), min_eig = NA_real_)
+  if (m == 0L){ out$status <- "regular"; return(out) }
+  if (any(!is.finite(A))) return(out)
+  As <- (A + t(A)) / 2
+  d  <- diag(As)
+  zero_row <- vapply(seq_len(m), function(i) all(As[i, ] == 0), TRUE)
+  out$zero <- zero_row
+  if (any(d == 0 & !zero_row)){ out$status <- "not_maximum"; return(out) }
+  keep <- !zero_row
+  if (!any(keep)){ out$status <- "flat"; return(out) }
+  s   <- 1 / sqrt(abs(d[keep]))
+  C   <- As[keep, keep, drop = FALSE] * outer(s, s)
+  eig <- eigen(C, symmetric = TRUE)
+  lam <- eig$values
+  out$min_eig <- min(lam)
+  out$scale[keep] <- s
+  if (any(lam < -tau)){ out$status <- "not_maximum"; return(out) }
+  if (all(lam > tau) && all(keep)){
+    V <- tryCatch(solve(A), error = function(e) NULL)
+    if (!is.null(V) && all(is.finite(V))){
+      out$V <- V; out$status <- "regular"
+      return(out)
+    }
+  }
+  good <- lam > tau
+  out$status <- if (all(good) && all(keep)) "regular" else "flat"
+  if (any(good)){
+    U  <- eig$vectors[, good, drop = FALSE]
+    Cp <- U %*% (t(U) / lam[good])
+    V  <- matrix(NA_real_, m, m)
+    V[keep, keep] <- Cp * outer(s, s)
+    out$V <- V
+  }
+  out$null_basis <- eig$vectors[, !good, drop = FALSE]
+  out
+}
+
+# For status "flat": is the linear function c'x identified, i.e. does c have
+# no component on a flat direction? In the scaled coordinates of
+# .info_inverse() the test is ||U0' w||^2 / ||w||^2 <= tol with w = c * scale,
+# U0 the discarded eigenvectors; c must also be zero on coordinates whose row
+# of A is entirely zero.
+.info_identified <- function(inv, cvec, tol = 1e-8){
+  if (any(cvec[inv$zero] != 0)) return(FALSE)
+  keep <- !inv$zero
+  w <- cvec[keep] * inv$scale[keep]
+  nw <- sum(w^2)
+  if (nw == 0) return(TRUE)
+  if (is.null(inv$null_basis) || ncol(inv$null_basis) == 0L) return(TRUE)
+  sum(crossprod(inv$null_basis, w)^2) / nw <= tol
+}
+
+# A parameter held at a bound should have the likelihood falling as it moves
+# into the interior. Returns the positions (in theta) of fixed parameters for
+# which the likelihood RISES into the interior: the reported point is then not
+# a maximum of the constrained problem in that coordinate. Transition entries
+# above 0.5 (an entry at the upper bound of its column) are not checked: they
+# move only together with the other entries of the column.
+.se_fixed_score_check <- function(mdl, fixed, ll_fn){
+  th <- as.numeric(mdl$theta)
+  l0 <- tryCatch(ll_fn(th), error = function(e) NA_real_)
+  if (!is.finite(l0) || !any(fixed)) return(integer(0))
+  npar <- length(th); bad <- integer(0)
+  # absolute tolerance in log-likelihood units: a gain above 1e-4 for a move
+  # of 1e-4 (probabilities) or of 0.01% (variances, autoregressive block)
+  tol  <- 1e-4
+  P_start <- if (.se_is_ms(mdl)) npar - mdl$k^2 + 1L else npar + 1L
+  ind_pos <- function(v) if (!is.null(v) && length(v) == npar) which(as.numeric(v) == 1) else integer(0)
+  var_ind <- ind_pos(mdl$theta_var_ind)
+  phi_ind <- ind_pos(mdl$theta_phi_ind)
+  try_pt <- function(tn) tryCatch(ll_fn(tn), error = function(e) NA_real_)
+  for (i in which(fixed)){
+    tn <- th
+    if (i >= P_start){
+      k <- mdl$k
+      col <- P_start + ((i - P_start) %/% k) * k + 0:(k - 1L)
+      big <- col[which.max(th[col])]
+      if (i == big || th[i] > 0.5) next
+      h <- min(1e-4, 0.25 * th[big])
+      tn[i] <- th[i] + h; tn[big] <- th[big] - h
+    }else if (i %in% var_ind){
+      tn[i] <- th[i] * (1 + 1e-4)
+    }else if (i %in% phi_ind){
+      if (i != phi_ind[1]) next
+      tn[phi_ind] <- th[phi_ind] * (1 - 1e-4)
+    }else next
+    l1 <- try_pt(tn)
+    if (is.finite(l1) && (l1 - l0) > tol) bad <- c(bad, i)
+  }
+  bad
+}
+
+# Standard errors of theta for any model class. 'se_method' is "hessian"
+# (observed information, the default) or, for Markov switching models only,
+# "louis" (complete-data information; see thetaSE_louis()).
+.compute_se <- function(mdl, se_method = "hessian"){
+  theta <- as.numeric(mdl$theta)
   npar  <- length(theta)
-  k     <- mdl$k
-  nearPD_used <- FALSE
-  # 1. Compute full Hessian (same code path as linear models)
-  Hess_full <- getHessian(mdl)
-  if (any(!is.finite(Hess_full))) {
-    warning("Hessian contains non-finite values; standard errors cannot be computed.")
-    mdl$Hess      <- Hess_full
-    mdl$theta_se  <- rep(NA_real_, npar)
-    mdl$info_mat  <- matrix(NA_real_, npar, npar)
+  ms    <- .se_is_ms(mdl)
+  louis <- identical(se_method, "louis") && ms
+  na_out <- function(mdl, Hess, status){
+    mdl$Hess <- Hess
+    mdl$theta_se <- rep(NA_real_, npar)
+    mdl$info_mat <- matrix(NA_real_, npar, npar)
     mdl$nearPD_used <- FALSE
-    return(mdl)
+    mdl$se_status <- status
+    mdl
   }
-  # 2. Project to reduced space: H_reduced = J' H_full J
-  setup      <- .reduced_P_setup(k, npar)
-  J          <- setup$J
-  Hess_free  <- t(J) %*% Hess_full %*% J
-  # 3. Check conditioning
-  cond_num <- tryCatch(kappa(-Hess_free, exact = FALSE), error = function(e) Inf)
-  if (cond_num > 1e10)
-    warning("Ill-conditioned Hessian (cond. number approx. ",
-            format(cond_num, scientific = TRUE, digits = 2),
-            "); standard errors may be unreliable.")
-  # 4. Invert in reduced space
-  V_free <- tryCatch(solve(-Hess_free),
-                     error = function(e) matrix(NA_real_, setup$nfree, setup$nfree))
-  if (any(!is.finite(V_free)) || any(diag(V_free) < 0)) {
-    V_free <- tryCatch(solve(pracma::nearest_spd(-Hess_free)),
-                       error = function(e) matrix(NA_real_, setup$nfree, setup$nfree))
-    nearPD_used <- TRUE
+  fixed <- .se_fixed_set(mdl)
+  map   <- .se_free_map(mdl, fixed)
+  mdl$se_fixed    <- fixed
+  mdl$se_free_map <- if (any(fixed)) map$J else NULL
+  if (louis) mdl$louis_used <- TRUE
+  ll_fn <- .se_loglik_fn(mdl)
+
+  # ----- information matrix in free coordinates
+  if (louis){
+    Q_full <- .louis_Q_hessian(mdl)
+    if (is.null(Q_full)){
+      mdl$louis_used <- NULL
+      return(.compute_se(mdl, "hessian"))
+    }
+    inv_rows <- which(!fixed)
+    Jr <- map$J[inv_rows, , drop = FALSE]
+    Hess_free <- t(Jr) %*% Q_full[inv_rows, inv_rows, drop = FALSE] %*% Jr
+  }else if (!any(fixed)){
+    Hess_full <- getHessian(mdl)
+    if (any(!is.finite(Hess_full))){
+      warning("The log-likelihood could not be evaluated at parameter values close to the estimate (non-finite Hessian); no standard errors are reported.")
+      # stored in the same (free) coordinates as for a computable Hessian
+      return(na_out(mdl, if (ms) t(map$J) %*% Hess_full %*% map$J else Hess_full, "nonfinite"))
+    }
+    Hess_free <- if (ms) t(map$J) %*% Hess_full %*% map$J else Hess_full
+  }else if (length(map$free_theta) == 0L){
+    Hess_free <- matrix(0, 0, 0)
+  }else{
+    # With a parameter held at a bound the likelihood need not be smooth in
+    # the direction of that parameter, so the Hessian of the others is taken
+    # directly in the free coordinates.
+    fn_free <- function(x) ll_fn(as.numeric(map$J %*% x) + map$b)
+    Hess_free <- tryCatch(
+      numDeriv::hessian(fn_free, map$x0, method = "Richardson",
+                        method.args = .se_step_sizes(mdl, map)),
+      error = function(e) matrix(NA_real_, length(map$x0), length(map$x0)))
   }
-  # 5. Expand back: V_full = J V_free J'
-  V_full <- J %*% V_free %*% t(J)
+  if (any(!is.finite(Hess_free))){
+    warning(if (louis) "The complete-data information could not be computed (non-finite values); no standard errors are reported."
+            else "The log-likelihood could not be evaluated at parameter values close to the estimate (non-finite Hessian); no standard errors are reported.")
+    return(na_out(mdl, Hess_free, "nonfinite"))
+  }
+
+  # ----- invert
+  inv <- .info_inverse(-Hess_free)
   mdl$Hess        <- Hess_free
-  mdl$theta_se    <- sqrt(pmax(diag(V_full), 0))
-  mdl$info_mat    <- V_full
-  mdl$nearPD_used <- nearPD_used
-  return(mdl)
+  mdl$nearPD_used <- FALSE
+  mdl$se_status   <- inv$status
+  se  <- rep(NA_real_, npar)
+  V_full <- matrix(NA_real_, npar, npar)
+  if (inv$status == "regular"){
+    if (is.finite(inv$min_eig) && inv$min_eig < 1e-4)
+      warning("Some parameters are weakly identified: the information matrix is close to singular (smallest eigenvalue ",
+              format(inv$min_eig, digits = 2), " after scaling to unit diagonal). Their standard errors may be very large or unreliable.")
+    V_full <- if (ms || any(fixed)) map$J %*% inv$V %*% t(map$J) else inv$V
+    se <- sqrt(pmax(diag(V_full), 0))
+    if (any(fixed)){
+      se[fixed] <- NA_real_
+      V_full[fixed, ] <- NA_real_; V_full[, fixed] <- NA_real_
+    }
+  }else if (inv$status == "flat"){
+    warning("The likelihood is flat in some direction at the reported point: the parameters involved are not identified and have no standard error (NA in 'theta_se'). This often happens when a regime is nearly empty or two regimes are nearly identical; a model with fewer regimes may be more appropriate.")
+    if (!all(is.na(inv$V))){
+      Vz <- inv$V; Vz[is.na(Vz)] <- 0
+      V_all <- map$J %*% Vz %*% t(map$J)
+      ok <- vapply(seq_len(npar), function(i) !fixed[i] && .info_identified(inv, map$J[i, ]), TRUE)
+      se[ok] <- sqrt(pmax(diag(V_all)[ok], 0))
+      V_full[ok, ok] <- V_all[ok, ok]
+    }
+  }else{
+    warning("The reported point is not a local maximum of the likelihood (or the curvature there cannot be measured accurately): no standard errors are reported. Try more starting values ('use_diff_init') or a tighter convergence tolerance ('thtol' or 'ltol').")
+  }
+  if (any(fixed) && !louis){
+    bad <- .se_fixed_score_check(mdl, fixed, ll_fn)
+    if (length(bad) > 0L)
+      warning("The likelihood increases when ", length(bad), " parameter(s) estimated at a bound move away from it (",
+              paste(if (is.null(names(mdl$theta))) bad else names(mdl$theta)[bad], collapse = ", "),
+              "), so the estimate is not a maximum of the likelihood in that direction. Possible causes: (1) the estimation stopped ",
+              "early: try more starting values ('use_diff_init') or a tighter tolerance ('thtol' or 'ltol'); (2) a ",
+              "transition probability was estimated at exactly 0, and the EM algorithm cannot move it away from 0; (3) ",
+              "the EM algorithm treats the distribution of the first regime as fixed, so it can stop slightly short of ",
+              "the maximum. The estimates and the other standard errors are still reported; those standard errors treat ",
+              "the parameters at a bound as known.")
+  }
+  mdl$theta_se <- se
+  mdl$info_mat <- V_full
+  mdl
 }
 
 # ---------------------------------------------------------------------------- #
@@ -424,6 +942,7 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
   out$St   <- mdl$St[, perm, drop = FALSE]
   if (!is.null(mdl$sigma_floor_binding)) out$sigma_floor_binding <- as.logical(mdl$sigma_floor_binding)[perm]
   if (!is.null(mdl$P_constraint_binding)) out$P_constraint_binding <- mdl$P_constraint_binding[perm, perm, drop = FALSE]
+  if (!is.null(mdl$se_fixed)) out$se_fixed <- as.logical(mdl$se_fixed)[theta_idx]
   if (!is.null(mdl$theta_se)){
     v <- as.numeric(mdl$theta_se)[theta_idx]; names(v) <- names(mdl$theta_se)
     out$theta_se <- v
@@ -433,41 +952,54 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
     dimnames(out$info_mat) <- dimnames(mdl$info_mat)
   }
   if (!is.null(mdl$Hess)){
-    # mdl$Hess is already in .thetaSE_reduced()'s free-coordinate space (P's
-    # columns sum to 1, so the full Hessian is singular and gets projected down
-    # before storage), not the full theta space theta_idx indexes. Re-express the
-    # permutation in that reduced space: Pi J = J A for A = solve(t(J)J) t(J) Pi J,
-    # exact because permuting regimes maps the constraint tangent space span(J) to
-    # itself. The Hessian then transforms by the congruence A' Hess A.
-    setup <- .reduced_P_setup(k, npar)
-    J <- setup$J
-    Pi_full <- diag(npar)[, theta_idx]   # (Pi_full %*% v)[i] == v[theta_idx[i]]
-    A <- solve(t(J) %*% J) %*% t(J) %*% Pi_full %*% J
+    # mdl$Hess is in free coordinates x, with theta = J x + b: the standard map
+    # of .reduced_P_setup() (P's columns sum to 1, so one entry per column is a
+    # function of the others), or mdl$se_free_map when parameters are held at
+    # a bound. Pi_full maps the new parameter vector to the old one
+    # (theta_old = Pi_full %*% theta_new), so Pi_full J_new = J_old A with
+    # A = solve(t(J_old) J_old) t(J_old) Pi_full J_new, i.e. x_old = A x_new
+    # up to a constant, and the Hessian transforms by the congruence A' Hess A.
+    Pi_full <- diag(npar)[, theta_idx]
+    if (is.null(mdl$se_free_map)){
+      J_old <- .reduced_P_setup(k, npar)$J
+      J_new <- J_old
+    }else{
+      J_old <- mdl$se_free_map
+      J_new <- .se_free_map(out, out$se_fixed)$J
+      out$se_free_map <- J_new
+    }
+    A <- solve(t(J_old) %*% J_old) %*% t(J_old) %*% Pi_full %*% J_new
     out$Hess <- t(A) %*% mdl$Hess %*% A
   }
   out
 }
 
-#' @title Louis (1982) standard errors for Markov-switching models
+#' @title Complete-data standard errors for Markov switching models
 #'
-#' @description Computes standard errors using the expected complete-data information
-#' matrix \code{B} from Louis (1982). \code{B = -Hessian(Q)}, where \code{Q(theta)}
-#' is the expected complete-data log-likelihood (the EM Q-function), evaluated at the
-#' converged parameter values with smoothed state probabilities held fixed.
+#' @description Computes the standard errors one would have if the regimes were
+#' observed. In theory, at the maximum of the likelihood, they are no larger than
+#' the usual (Hessian-based) standard errors (Louis, 1982); in practice they are
+#' usually smaller, sometimes much smaller when the regimes are hard to tell
+#' apart, and occasionally larger for transition probabilities, because the
+#' estimate is not exactly that maximum. They also report finite values for parameters the data do not
+#' identify. Use them only as a diagnostic, or when Hessian-based standard errors
+#' are not available, and report them as complete-data standard errors. They are
+#' computed only on request (\code{se_method = "louis"} in the model's
+#' \code{control} list).
 #'
-#' The complete-data information \code{B} is typically better conditioned than the
-#' observed-data Hessian. Since \code{I_obs = B - M} where \code{M >= 0} is the
-#' missing information, \code{B >= I_obs} (PSD), so \code{B^{-1}} slightly
-#' underestimates the true variance. The SEs are therefore slightly optimistic but
-#' numerically more stable, especially for weakly identified models.
+#' Technically, the matrix inverted is \code{B = -Hessian(Q)}, where \code{Q} is
+#' the expected complete-data log-likelihood (the function maximized at each EM
+#' step) with the smoothed regime probabilities held fixed. Louis (1982) shows that
+#' the observed information equals \code{B} minus the information lost by not
+#' observing the regimes; that second term is not subtracted here, so, in theory,
+#' \code{B^{-1}} is a lower bound on the covariance. Parameters at a bound are
+#' treated as in \code{\link{thetaSE}}.
 #'
-#' @param mdl List with model properties (output from an MS model constructor).
-#'   Must contain \code{theta}, \code{St} (smoothed probabilities), and model-specific fields.
+#' @param mdl List with model properties (output from a Markov switching model
+#'   constructor).
 #'
-#' @return List provided as input with additional attributes \code{theta_se}, \code{info_mat},
+#' @return The list \code{mdl} with the elements described in \code{\link{thetaSE}},
 #'   and \code{louis_used = TRUE}.
-#'
-#' @keywords internal
 #'
 #' @references Louis, T. A. (1982). "Finding the Observed Information Matrix
 #'   When Using the EM Algorithm." \emph{Journal of the Royal Statistical Society,
@@ -475,6 +1007,13 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
 #'
 #' @export
 thetaSE_louis <- function(mdl) {
+  if (!.se_is_ms(mdl)) message("Complete-data standard errors apply to Markov switching models only; Hessian-based standard errors are reported.")
+  .compute_se(mdl, "louis")
+}
+
+# Hessian of the expected complete-data log-likelihood Q with respect to theta
+# (all elements), or NULL when Q cannot be built.
+.louis_Q_hessian <- function(mdl) {
   theta  <- mdl$theta
   npar   <- length(theta)
   k      <- mdl$k
@@ -502,93 +1041,27 @@ thetaSE_louis <- function(mdl) {
   }
 
   if (is.null(xi)) {
-    warning("thetaSE_louis: could not recover smoothed probabilities; falling back to Hessian-based SEs.")
-    return(thetaSE(mdl))
+    warning("se_method = 'louis': the smoothed regime probabilities could not be recomputed; Hessian-based standard errors are reported instead.")
+    return(NULL)
   }
 
   # --- Build Q function (expected complete-data log-likelihood) ---
   Q_fn <- tryCatch(.louis_build_Q(mdl, xi), error = function(e) {
-    warning("thetaSE_louis: Q function build failed: ", e$message)
+    warning("se_method = 'louis': the complete-data log-likelihood could not be built (", e$message, "); Hessian-based standard errors are reported instead.")
     NULL
   })
-  if (is.null(Q_fn)) return(thetaSE(mdl))
+  if (is.null(Q_fn)) return(NULL)
 
-  # --- Compute full Q-function Hessian, then project to reduced space ---
-  # The Q function has the same P column-sum constraints as the observed-data
-  # loglikelihood. Project via H_reduced = J' H_full J (exact for linear constraints).
+  # --- Hessian of Q with respect to every element of theta ---
   Q_Hess_full <- tryCatch(
     numDeriv::hessian(Q_fn, theta, method = "Richardson"),
     error = function(e) {
-      warning("Louis (1982): Hessian computation failed: ", e$message)
-      matrix(NA_real_, npar, npar)
+      warning("se_method = 'louis': the complete-data information could not be computed (", e$message, "); Hessian-based standard errors are reported instead.")
+      NULL
     }
   )
 
-  if (any(!is.finite(Q_Hess_full))) {
-    warning("Louis (1982): Q-function Hessian contains non-finite values; standard errors cannot be computed.")
-    mdl$theta_se    <- rep(NA_real_, npar)
-    mdl$info_mat    <- matrix(NA_real_, npar, npar)
-    mdl$louis_used  <- TRUE
-    return(mdl)
-  }
-
-  # Project to reduced space
-  setup  <- .reduced_P_setup(k, npar)
-  J      <- setup$J
-  nfree  <- setup$nfree
-  Q_Hess <- t(J) %*% Q_Hess_full %*% J
-  B      <- -Q_Hess  # expected complete-data information (positive semi-definite)
-
-  # --- Eigenvalue decomposition for robust inversion ---
-  # Standard solve() fails silently when B is near-singular (cond >> 1e16).
-  # Use spectral decomposition: B = V D V', invert only well-conditioned directions.
-  # Parameters in the null space of B are unidentifiable -- their SEs are set to NA.
-  eig <- tryCatch(eigen(B, symmetric = TRUE), error = function(e) NULL)
-  if (is.null(eig) || !all(is.finite(eig$values))) {
-    warning("Louis (1982): Eigendecomposition of B failed; standard errors cannot be computed.")
-    mdl$theta_se   <- rep(NA_real_, npar)
-    mdl$info_mat   <- matrix(NA_real_, npar, npar)
-    mdl$louis_used <- TRUE
-    return(mdl)
-  }
-
-  eig_max <- max(eig$values)
-  tol     <- nfree * .Machine$double.eps * eig_max
-  good    <- eig$values > tol
-
-  cond_num <- if (any(good)) eig_max / min(eig$values[good]) else Inf
-  if (cond_num > 1e10)
-    warning("Louis (1982): Ill-conditioned complete-data information (cond. number approx. ",
-            format(cond_num, scientific = TRUE, digits = 2),
-            "); standard errors may be unreliable.")
-
-  if (!any(good)) {
-    warning("Louis (1982): B matrix has no positive eigenvalues; standard errors cannot be computed.")
-    mdl$theta_se   <- rep(NA_real_, npar)
-    mdl$info_mat   <- matrix(NA_real_, npar, npar)
-    mdl$louis_used <- TRUE
-    return(mdl)
-  }
-
-  # Pseudoinverse using well-conditioned eigenvalues only
-  V_eig    <- eig$vectors[, good, drop = FALSE]
-  d_inv    <- 1 / eig$values[good]
-  V_free   <- V_eig %*% (d_inv * t(V_eig))
-
-  # Expand to full dimension via Jacobian (delta method for constrained P entries)
-  V_full   <- J %*% V_free %*% t(J)
-
-  # Compute SEs; set to NA for parameters whose variance is non-positive
-  se_vec  <- rep(NA_real_, npar)
-  d_ii    <- diag(V_full)
-  ok      <- is.finite(d_ii) & (d_ii > 0)
-  se_vec[ok] <- sqrt(d_ii[ok])
-
-  mdl$Hess        <- Q_Hess
-  mdl$theta_se    <- se_vec
-  mdl$info_mat    <- V_full
-  mdl$louis_used  <- TRUE
-  return(mdl)
+  Q_Hess_full
 }
 
 # ============================================================================== #
@@ -1556,25 +2029,6 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   }
 }
 
-# Set the theta-SE entries of floored regimes' variance components to NA
-# (boundary point: the asymptotic normal approximation is invalid there).
-.floor_na_se <- function(mdl){
-  if (is.null(mdl$theta_se) || is.null(mdl$sigma_floor_binding) ||
-      !any(mdl$sigma_floor_binding, na.rm = TRUE)) return(mdl)
-  ind <- which(as.numeric(mdl$theta_sig_ind) == 1)
-  if (length(ind) == 0) return(mdl)
-  if (isTRUE(mdl$msvar)){
-    bl <- length(ind) / mdl$k
-    for (j in which(mdl$sigma_floor_binding)){
-      mdl$theta_se[ind[((j - 1) * bl + 1):(j * bl)]] <- NA
-    }
-  }else{
-    # single shared variance block
-    mdl$theta_se[ind] <- NA
-  }
-  return(mdl)
-}
-
 # ---------------------------------------------------------------------------- #
 # EM transition-probability bound helpers (constrained EM for P)
 # ---------------------------------------------------------------------------- #
@@ -1710,18 +2164,6 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   matrix(Pm <= eps + pmax(1e-12, eps * 1e-9), nrow(Pm), ncol(Pm))
 }
 
-# Set the theta-SE entries of transition probabilities resting at the
-# em_transition_constraint bound to NA (boundary point: the asymptotic normal
-# approximation is invalid there).
-.P_bound_na_se <- function(mdl){
-  b <- mdl$P_constraint_binding
-  if (is.null(mdl$theta_se) || is.null(b) || !any(b, na.rm = TRUE)) return(mdl)
-  ind <- which(as.numeric(mdl$theta_P_ind) == 1)
-  if (length(ind) != length(b)) return(mdl)
-  mdl$theta_se[ind[as.vector(b)]] <- NA_real_
-  mdl
-}
-
 # Stationarity margin (control stationarity_constraint): validation, the
 # binding check, and the boundary-SE rule. The constraint is a single scalar
 # restriction coupling the whole AR block (companion spectral radius
@@ -1752,13 +2194,6 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 .phi_margin_binding <- function(phi, delta){
   if (!isTRUE(delta > 0)) return(NULL)
   .phi_companion_radius(as.numeric(phi)) >= (1 - delta) * (1 - 1e-6)
-}
-
-.phi_margin_na_se <- function(mdl){
-  if (!isTRUE(mdl$phi_constraint_binding) || is.null(mdl$theta_se)) return(mdl)
-  ind <- which(as.numeric(mdl$theta_phi_ind) == 1)
-  if (length(ind) > 0) mdl$theta_se[ind] <- NA_real_
-  mdl
 }
 
 # Constrained least-squares step for the linear AR classes: given the joint

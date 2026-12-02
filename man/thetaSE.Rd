@@ -2,23 +2,96 @@
 % Please edit documentation in R/helperfuncs.R
 \name{thetaSE}
 \alias{thetaSE}
-\title{Theta standard errors}
+\title{Standard errors of the parameters}
 \usage{
 thetaSE(mdl)
 }
 \arguments{
-\item{mdl}{List with model properties}
+\item{mdl}{List with model properties.}
 }
 \value{
-List provided as input with additional attributes \code{HESS},\code{theta_se}, \code{info_mat}, and \code{nearPD_used}.
+List provided as input with additional elements:
+\itemize{
+  \item Hess: Hessian of the log-likelihood with respect to the free parameters
+    (parameters at a bound excluded and, for Markov switching models, one
+    transition probability per column excluded); see \code{se_free_map}.
+  \item info_mat: covariance matrix of all of \code{theta} (despite its name,
+    not the information matrix); \code{NA} for parameters without a standard error.
+  \item theta_se: standard errors of \code{theta}.
+  \item se_status: \code{"regular"}, \code{"flat"}, \code{"not_maximum"} or
+    \code{"nonfinite"}, as described above.
+  \item se_fixed: logical vector, \code{TRUE} for parameters at a bound.
+  \item se_free_map: when some parameters are at a bound, the matrix \code{J}
+    with \code{theta = J x + b} relating \code{theta} to the free parameters
+    \code{x} of \code{Hess}. \code{NULL} when no parameter is at a bound:
+    \code{Hess} is then taken with respect to all of \code{theta} for a model
+    with one regime, and for a Markov switching model with respect to
+    \code{theta} without one transition probability per column (the last
+    entry of each column, the first entry of the last column), which the
+    column sum determines.
+  \item nearPD_used: always \code{FALSE}; kept for compatibility (it reported
+    whether the Hessian had been modified, which no longer happens).
+}
 }
 \description{
-This function computes the standard errors of the parameters in vector theta. This is done using an approximation of the Hessian matrix (using \code{\link[numDeriv]{hessian}} and \code{nearPD} if \code{info_mat} is not PD).
+Computes standard errors of the parameters in \code{theta} from the
+numerical Hessian of the log-likelihood (\code{\link[numDeriv]{hessian}}). All
+model constructors and all test functions use this routine.
 
-For Markov switching models (k > 1), a reduced parameterization is used for the
-transition matrix P to avoid rank deficiency. The k x k transition matrix has k
-column-sum constraints, so only k(k-1) entries are free. The Hessian is computed
-w.r.t. these free entries, and SEs for the constrained entries are obtained via the
-delta method. See Krolzig (1997, Sections 6.3.2 and 6.6).
+\strong{Parameters estimated at a bound.} A parameter whose estimate sits at a
+bound is treated as known and has no standard error (\code{NA}; \code{se_fixed}
+is \code{TRUE}). This applies to
+\itemize{
+  \item a regime variance at the variance floor (\code{em_variance_constraint});
+    for several series the whole covariance matrix of that regime;
+  \item a transition probability at the bound set by
+    \code{em_transition_constraint}, or within \code{1/n} of 0 or 1, where
+    \code{n} is the number of observations used in estimation (fewer than one
+    such transition is then expected in the sample, so the data cannot
+    distinguish the estimate from the bound); a column of the transition matrix
+    left with a single other entry is then fixed as well, since its columns sum
+    to one;
+  \item all autoregressive coefficients, when the constraint set by
+    \code{stationarity_constraint} is binding.
 }
-\keyword{internal}
+The standard errors of the other parameters are computed as if these values
+were known. They ignore the uncertainty about the parameters at a bound and
+are never larger than the standard errors that would account for it, so they
+can understate the uncertainty when the true value is near the bound. At a
+bound the usual normal approximation does not hold, so no Wald inference is
+available for those parameters (Self and Liang, 1987; Andrews, 1999). The Monte Carlo tests of
+this package do not rely on these standard errors, except that
+\code{\link{MMCLRTest}} uses them to build its search set when
+\code{CI_union = TRUE}.
+
+\strong{The other parameters.} If minus the Hessian of the remaining parameters
+is positive definite it is inverted (\code{se_status = "regular"}); a warning
+is given when it is close to singular. If the log-likelihood is flat in some
+direction (\code{"flat"}), the parameters involved in that direction are not
+identified and get \code{NA}; the others keep their standard errors. If the
+reported point is not a local maximum (\code{"not_maximum"}), no standard error
+is reported and a warning suggests more starting values or a tighter
+tolerance. If the log-likelihood cannot be evaluated near the estimate
+(\code{"nonfinite"}), no standard error is reported. The Hessian is never
+modified to make it invertible.
+
+\strong{Numerical derivatives.} The step used for a transition probability
+close to 0 or 1, and for a covariance matrix close to singular, is reduced so
+that the log-likelihood is evaluated only at valid parameter values
+(probabilities in the unit interval, positive definite covariance matrices).
+The step for a mean is one tenth of the error standard deviation of its
+series (the smallest across regimes), so the standard errors do not change when a
+constant is added to the data.
+
+For Markov switching models the columns of the transition matrix sum to one,
+so one entry per column is a function of the others; the Hessian is taken with
+respect to the free entries and the standard errors of all entries follow from
+that linear relation (Krolzig, 1997, Sections 6.3.2 and 6.6).
+}
+\references{
+Andrews, D. W. K. (1999). "Estimation When a Parameter Is on a Boundary." \emph{Econometrica}, 67(6), 1341-1383.
+
+Krolzig, H.-M. (1997). \emph{Markov-Switching Vector Autoregressions}. Springer.
+
+Self, S. G., & Liang, K.-Y. (1987). "Asymptotic Properties of Maximum Likelihood Estimators and Likelihood Ratio Tests under Nonstandard Conditions." \emph{Journal of the American Statistical Association}, 82(398), 605-610.
+}

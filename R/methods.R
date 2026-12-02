@@ -736,6 +736,15 @@ getHessian <- function(mdl){
   UseMethod("getHessian", mdl)
 }
 
+# numDeriv arguments for the linear models: the default step, except for the
+# means (a tenth of the error standard deviation, see .se_mean_steps()) and for
+# a covariance block whose default step would leave the set of positive
+# definite matrices (see .se_cov_steps()).
+.se_linear_margs <- function(mdl){
+  st <- .se_steps_full(mdl)
+  if (all(st$d == 0.1) && all(st$eps == 1e-4)) list() else .se_margs(st)
+}
+
 #' @title Hessian matrix of normal model
 #' 
 #' @description This function is used to obtain a numerical approximation of a Hessian matrix for a normally distributed model.
@@ -748,7 +757,7 @@ getHessian <- function(mdl){
 #' 
 #' @export
 getHessian.Nmdl <- function(mdl){
-  hess <- numDeriv::hessian(logLike_Nmdl, mdl$theta, method = "Richardson", mdl = mdl) 
+  hess <- numDeriv::hessian(logLike_Nmdl, mdl$theta, method = "Richardson", method.args = .se_linear_margs(mdl), mdl = mdl) 
   return(hess)
 }
 
@@ -765,9 +774,9 @@ getHessian.Nmdl <- function(mdl){
 #' @export
 getHessian.ARmdl <- function(mdl){
   if (is.null(mdl$control$Z)){
-    hess <- numDeriv::hessian(logLike_ARmdl, mdl$theta, method = "Richardson", mdl = mdl)   
+    hess <- numDeriv::hessian(logLike_ARmdl, mdl$theta, method = "Richardson", method.args = .se_linear_margs(mdl), mdl = mdl)   
   }else{
-    hess <- numDeriv::hessian(logLike_ARXmdl, mdl$theta, method = "Richardson", mdl = mdl)   
+    hess <- numDeriv::hessian(logLike_ARXmdl, mdl$theta, method = "Richardson", method.args = .se_linear_margs(mdl), mdl = mdl)   
   }
   return(hess)
 }
@@ -785,9 +794,9 @@ getHessian.ARmdl <- function(mdl){
 #' @export
 getHessian.VARmdl <- function(mdl){
   if (is.null(mdl$control$Z)){
-    hess <- numDeriv::hessian(logLike_VARmdl, mdl$theta, method = "Richardson", mdl = mdl) 
+    hess <- numDeriv::hessian(logLike_VARmdl, mdl$theta, method = "Richardson", method.args = .se_linear_margs(mdl), mdl = mdl) 
   }else{
-    hess <- numDeriv::hessian(logLike_VARXmdl, mdl$theta, method = "Richardson", mdl = mdl) 
+    hess <- numDeriv::hessian(logLike_VARXmdl, mdl$theta, method = "Richardson", method.args = .se_linear_margs(mdl), mdl = mdl) 
   }
   return(hess)
 }
@@ -804,12 +813,9 @@ getHessian.VARmdl <- function(mdl){
 #' 
 #' @export
 getHessian.HMmdl <- function(mdl){
-  npar    <- length(mdl$theta)
-  P_start <- npar - mdl$k^2 + 1L
-  d_vec   <- rep(0.1, npar)
-  d_vec[P_start:npar] <- 0.01
+  margs   <- .se_margs(.se_steps_full(mdl))
   hess <- numDeriv::hessian(logLike_HMmdl, mdl$theta, method = "Richardson",
-                            method.args = list(d = d_vec), mdl = mdl, k = mdl$k)
+                            method.args = margs, mdl = mdl, k = mdl$k)
   return(hess)
 }
 
@@ -825,16 +831,13 @@ getHessian.HMmdl <- function(mdl){
 #' 
 #' @export
 getHessian.MSARmdl <- function(mdl){
-  npar    <- length(mdl$theta)
-  P_start <- npar - mdl$k^2 + 1L
-  d_vec   <- rep(0.1, npar)
-  d_vec[P_start:npar] <- 0.01
+  margs   <- .se_margs(.se_steps_full(mdl))
   if (is.null(mdl$control$Z)){
     hess <- numDeriv::hessian(logLike_MSARmdl, mdl$theta, method = "Richardson",
-                              method.args = list(d = d_vec), mdl = mdl, k = mdl$k)
+                              method.args = margs, mdl = mdl, k = mdl$k)
   }else{
     hess <- numDeriv::hessian(logLike_MSARXmdl, mdl$theta, method = "Richardson",
-                              method.args = list(d = d_vec), mdl = mdl, k = mdl$k)
+                              method.args = margs, mdl = mdl, k = mdl$k)
   }
   return(hess)
 }
@@ -851,16 +854,13 @@ getHessian.MSARmdl <- function(mdl){
 #' 
 #' @export
 getHessian.MSVARmdl <- function(mdl){
-  npar    <- length(mdl$theta)
-  P_start <- npar - mdl$k^2 + 1L
-  d_vec   <- rep(0.1, npar)
-  d_vec[P_start:npar] <- 0.01
+  margs   <- .se_margs(.se_steps_full(mdl))
   if (is.null(mdl$control$Z)){
     hess <- numDeriv::hessian(logLike_MSVARmdl, mdl$theta, method = "Richardson",
-                              method.args = list(d = d_vec), mdl = mdl, k = mdl$k)
+                              method.args = margs, mdl = mdl, k = mdl$k)
   }else{
     hess <- numDeriv::hessian(logLike_MSVARXmdl, mdl$theta, method = "Richardson",
-                              method.args = list(d = d_vec), mdl = mdl, k = mdl$k)
+                              method.args = margs, mdl = mdl, k = mdl$k)
   }
   return(hess)
 }
