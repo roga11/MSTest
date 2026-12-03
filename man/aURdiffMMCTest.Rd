@@ -28,7 +28,10 @@ the levels-specific box settings -- \code{box_include} (whose length is
 the levels parameter vector's), \code{phi_low}/\code{phi_upp}, the
 boundary controls, and any vector-valued \code{eps} -- and restoring
 \code{stationary_constraint = TRUE}, since the differenced component is
-the stationary world by construction. Pass it explicitly to override.}
+the stationary world by construction. Pass it explicitly to override.
+The derived control keeps \code{transition_constraint_h0} and
+\code{transition_constraint_h1}; an explicit \code{control_diff} must
+state them itself if the differenced component is to use them.}
 }
 \value{
 List of class \code{aURdiffMMCTest} with \code{pval_levels},

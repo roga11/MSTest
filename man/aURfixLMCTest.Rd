@@ -19,6 +19,7 @@ aURfixLMCTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{control}{List with test procedure options: \code{N}, \code{burnin},
 \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
+\code{transition_constraint_h0}, \code{transition_constraint_h1},
 \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
 with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
 \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s

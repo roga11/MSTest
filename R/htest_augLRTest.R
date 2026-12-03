@@ -63,6 +63,8 @@
               mc_seed = NULL,
               init_method = "warmstart",
               boundary_R = NULL,
+              transition_constraint_h0 = 0,
+              transition_constraint_h1 = 0,
               mdl_h0_control = list(),
               mdl_h1_control = list(),
               use_diff_init_sim = NULL)
@@ -80,6 +82,12 @@
   if (k1 <= k0){
     stop(fn_name, ": k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
   }
+  # ----- Transition bounds given at the level of the test: each is written into
+  # the corresponding model control unless that control states a bound of its
+  # own. The controls are then used for the observed fit and, unchanged, for
+  # every simulated sample, so the same bound applies on both sides.
+  con$mdl_h0_control <- .apply_test_transition_constraint(con$mdl_h0_control, con[["transition_constraint_h0"]], k0, "transition_constraint_h0", fn_name)
+  con$mdl_h1_control <- .apply_test_transition_constraint(con$mdl_h1_control, con[["transition_constraint_h1"]], k1, "transition_constraint_h1", fn_name)
   if (kind == "urfix"){
     if (q > 1){
       stop(fn_name, ": univariate models only (q = 1). The unit-root fixed point is built by the augmented Dickey-Fuller map on the fitted AR polynomial, which has no single multivariate counterpart (a VAR's unit-root null spans cointegration ranks 0 to q - 1, so a fixed point would impose an unstated rank choice); for a multivariate series use aURdiffLMCTest, whose differencing construction needs no fixed point.")
@@ -113,6 +121,7 @@
   }
   con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
   con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, fn_name, p)
+  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
   if ((con$init_method == "warmstart") && (k1 > 1)){
     con$mdl_h1_control$init_theta_extra <- warmstart_theta(mdl_h0, k1,
                                                            msmu = con$mdl_h1_control[["msmu"]],
@@ -167,7 +176,7 @@
   }
   if (LRT_0 < 0){
     if (LRT_0 < -1e-6){
-      warning(sprintf("%s: the observed LR statistic was negative (%.3g; numerical optimization artifact) and was set to 0. Consider a higher 'use_diff_init'.", fn_name, LRT_0))
+      warning(sprintf("%s: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", fn_name, LRT_0))
     }
     LRT_0 <- 0
   }
@@ -317,6 +326,7 @@
 #' @param Z Optional (\code{T x qz}) matrix of fixed (deterministic) or strictly exogenous regressors, or \code{NULL}. Dummy variables are deterministic, hence fixed regressors, and are fully supported. The regressors' common coefficients never switch and are identified by the whole sample, so both components treat them like the other common parameters.
 #' @param control List with test procedure options: \code{N}, \code{burnin},
 #'   \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
+#'   \code{transition_constraint_h0}, \code{transition_constraint_h1},
 #'   \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
 #'   with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
 #'   \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s
@@ -481,6 +491,9 @@ aURdiffLMCTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 #'   boundary controls, and any vector-valued \code{eps} -- and restoring
 #'   \code{stationary_constraint = TRUE}, since the differenced component is
 #'   the stationary world by construction. Pass it explicitly to override.
+#'   The derived control keeps \code{transition_constraint_h0} and
+#'   \code{transition_constraint_h1}; an explicit \code{control_diff} must
+#'   state them itself if the differenced component is to use them.
 #'
 #' @return List of class \code{aURdiffMMCTest} with \code{pval_levels},
 #'   \code{pval_diff}, \code{pval} (their maximum), \code{mmc_levels} and

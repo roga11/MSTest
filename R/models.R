@@ -339,7 +339,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # model's constructor regardless of its class: recognized so a shared
   # control list does not warn, and ignored (no meaning for this model; the
   # stationarity margin has nothing to constrain at p = 0).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "stationarity_constraint")
+  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint", "stationarity_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -451,7 +451,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #'   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the ordinary least-squares fit, including a nonstationary one. At \code{p = 1} the constrained fit is exact -- the clip of the unconstrained coefficient, with the remaining coefficients re-solved exactly at the constrained value; for \code{p >= 2} the autoregressive block is moved by a root-scaling projection of the offending companion eigenvalues (a projection, not the constrained least-squares optimizer). Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests
-#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); by default \code{MMCLRTest} aligns its nuisance search set with the margin (control \code{box_match_constraints}). A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{ARmdl} (\code{S3} object) with model attributes including:
@@ -501,7 +501,7 @@ ARmdl <- function(Y, p, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint")
+  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -616,7 +616,7 @@ ARmdl <- function(Y, p, control = list()){
 #'   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the ordinary least-squares fit, including a nonstationary one. At \code{p = 1} the constrained fit is exact -- the clip of the unconstrained coefficient, with the remaining coefficients re-solved exactly at the constrained value; for \code{p >= 2} the autoregressive block is moved by a root-scaling projection of the offending companion eigenvalues (a projection, not the constrained least-squares optimizer). Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests
-#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); by default \code{MMCLRTest} aligns its nuisance search set with the margin (control \code{box_match_constraints}). A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{ARmdl} (\code{S3} object) with model attributes including:
@@ -667,7 +667,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint")
+  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -780,7 +780,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
 #' \itemize{
 #'  \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'  \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
-#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{VARmdl} (\code{S3} object) with model attributes including:
@@ -831,7 +831,7 @@ VARmdl <- function(Y, p, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint")
+  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -928,7 +928,7 @@ VARmdl <- function(Y, p, control = list()){
 #' \itemize{
 #'  \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'  \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
-#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{VARmdl} (\code{S3} object) with model attributes including:
@@ -980,7 +980,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint")
+  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -1094,8 +1094,28 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
 #'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
-#'  \item em_transition_constraint: Double bounding the transition probabilities away from the boundary during EM estimation: \code{p_ij >= em_transition_constraint} for every entry of the transition matrix (which implies \code{p_ij <= 1 - em_transition_constraint}). Must be less than \code{1/k}; \code{0} (the default) or a negative value disables the constraint and reproduces the unconstrained update. Applies to \code{method = "EM"} only; \code{P_constraint_binding} is \code{NULL} for MLE fits. Because columns sum to 1, the bound implies each transition-matrix diagonal entry is at most \code{1 - (k-1)*em_transition_constraint}; at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05 caps diagonal persistence at 0.90 for \code{k = 3}). The constrained update is the exact maximizer of the expected complete-data log-likelihood over the bounded simplex (a water-filling solution), so
-#'    the EM monotone-ascent property is preserved (Kim and Taylor, 1995). Intended for comparability with procedures that require transition probabilities bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). Applies to the EM path only; for \code{method = "MLE"} use \code{mle_theta_low}/\code{mle_theta_upp}. Fitted entries at the bound are reported in \code{P_constraint_binding} and their standard errors are set to \code{NA} (boundary estimates).
+#'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
+#'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
+#'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
+#'    (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
+#'    caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
+#'    transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
+#'    value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
+#'    update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
+#'    bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
+#'    (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
+#'    the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
+#'    limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
+#'    bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
+#'    2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
+#'    (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
+#'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
+#'    \code{\link{LMCLRTest}}).
+#'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
+#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
+#'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
+#'    or remove one.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation. Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
@@ -1171,6 +1191,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
               em_transition_constraint = 0,
+              transition_constraint = 0,
               init_method = NULL,
               method = "EM",
               maxit = 1000,
@@ -1223,12 +1244,11 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   }else{
     0
   }
-  # ----- Transition-probability bound (constrained EM for P): p_ij >= eps with
-  # eps = em_transition_constraint (absolute probability; 0 disables). eps must
-  # leave the constrained simplex nonempty; see the control documentation.
-  if (isTRUE(con$em_transition_constraint >= 1/k)){
-    stop("em_transition_constraint must be less than 1/k.")
-  }
+  # ----- Transition-probability bound: p_ij >= eps, with eps given by the
+  # control transition_constraint (or its earlier name em_transition_constraint);
+  # an absolute probability, 0 disables. Imposed by the EM M-step or, under
+  # MLE, as lower limits in the optimizer. eps must be less than 1/k.
+  con <- .resolve_transition_constraint(con, namc, "HMmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
   .validate_switching(k, con$msmu, con$msvar)
   if (!is.null(con$init_theta)){
@@ -1343,6 +1363,8 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     }else if (con$method=="MLE"){
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
+      optim_options$mle_theta_low <- con$mle_theta_low
+      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- HMmdl_mle(con$init_theta, init_mdl, k, optim_options)  
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
@@ -1448,11 +1470,8 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
-  out$P_constraint_binding <- if (identical(con$method, "EM")){
-    .P_bound_binding(out$P, init_mdl$P_bound)
-  }else{
-    NULL
-  }
+  out$transition_constraint <- con$transition_constraint
+  out$P_constraint_binding <- .P_bound_binding(out$P, init_mdl$P_bound)
   if (con$getSE==TRUE){
     # Parameters at a binding constraint (variance floor, transition bound,
     # stationarity margin) are held fixed inside .compute_se(): they get NA and
@@ -1485,10 +1504,30 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
 #'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
-#'  \item em_transition_constraint: Double bounding the transition probabilities away from the boundary during EM estimation: \code{p_ij >= em_transition_constraint} for every entry of the transition matrix (which implies \code{p_ij <= 1 - em_transition_constraint}). Must be less than \code{1/k}; \code{0} (the default) or a negative value disables the constraint and reproduces the unconstrained update. Applies to \code{method = "EM"} only; \code{P_constraint_binding} is \code{NULL} for MLE fits. Because columns sum to 1, the bound implies each transition-matrix diagonal entry is at most \code{1 - (k-1)*em_transition_constraint}; at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05 caps diagonal persistence at 0.90 for \code{k = 3}). The constrained update is the exact maximizer of the expected complete-data log-likelihood over the bounded simplex (a water-filling solution), so
-#'    the EM monotone-ascent property is preserved (Kim and Taylor, 1995). Intended for comparability with procedures that require transition probabilities bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). Applies to the EM path only; for \code{method = "MLE"} use \code{mle_theta_low}/\code{mle_theta_upp}. Fitted entries at the bound are reported in \code{P_constraint_binding} and their standard errors are set to \code{NA} (boundary estimates).
+#'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
+#'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
+#'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
+#'    (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
+#'    caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
+#'    transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
+#'    value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
+#'    update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
+#'    bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
+#'    (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
+#'    the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
+#'    limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
+#'    bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
+#'    2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
+#'    (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
+#'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
+#'    \code{\link{LMCLRTest}}).
+#'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
+#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
+#'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
+#'    or remove one.
 #'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the long-standing unconstrained update, including its margin-0 stationarity guard, decision-for-decision. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
-#'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); by default \code{MMCLRTest} aligns its nuisance search set with the margin (control \code{box_match_constraints}). A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
+#'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
 #'    (its constraint tolerance) is projected onto it.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
@@ -1570,6 +1609,7 @@ MSARmdl <- function(Y, p, k, control = list()){
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
               em_transition_constraint = 0,
+              transition_constraint = 0,
               stationarity_constraint = 0,
               init_method = NULL,
               method = "EM",
@@ -1618,12 +1658,11 @@ MSARmdl <- function(Y, p, k, control = list()){
   }else{
     0
   }
-  # ----- Transition-probability bound (constrained EM for P): p_ij >= eps with
-  # eps = em_transition_constraint (absolute probability; 0 disables). eps must
-  # leave the constrained simplex nonempty; see the control documentation.
-  if (isTRUE(con$em_transition_constraint >= 1/k)){
-    stop("em_transition_constraint must be less than 1/k.")
-  }
+  # ----- Transition-probability bound: p_ij >= eps, with eps given by the
+  # control transition_constraint (or its earlier name em_transition_constraint);
+  # an absolute probability, 0 disables. Imposed by the EM M-step or, under
+  # MLE, as lower limits in the optimizer. eps must be less than 1/k.
+  con <- .resolve_transition_constraint(con, namc, "MSARmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
   # ----- Stationarity margin (control stationarity_constraint): the fitted
   # AR block is constrained to companion spectral radius <= 1 - delta
@@ -1740,6 +1779,8 @@ MSARmdl <- function(Y, p, k, control = list()){
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided
+      optim_options$mle_theta_low <- con$mle_theta_low
+      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- MSARmdl_mle(con$init_theta, init_mdl, k, optim_options)
       output$theta_0 <- con$init_theta
       output$init_used <- 1
@@ -1803,11 +1844,8 @@ MSARmdl <- function(Y, p, k, control = list()){
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
-  out$P_constraint_binding <- if (identical(con$method, "EM")){
-    .P_bound_binding(out$P, init_mdl$P_bound)
-  }else{
-    NULL
-  }
+  out$transition_constraint <- con$transition_constraint
+  out$P_constraint_binding <- .P_bound_binding(out$P, init_mdl$P_bound)
   out$stationarity_constraint <- con[["stationarity_constraint"]]
   out$phi_constraint_binding <- if (isTRUE(init_mdl$phi_margin > 0)){
     .phi_margin_binding(out$phi, init_mdl$phi_margin)
@@ -1846,10 +1884,30 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
 #'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
-#'  \item em_transition_constraint: Double bounding the transition probabilities away from the boundary during EM estimation: \code{p_ij >= em_transition_constraint} for every entry of the transition matrix (which implies \code{p_ij <= 1 - em_transition_constraint}). Must be less than \code{1/k}; \code{0} (the default) or a negative value disables the constraint and reproduces the unconstrained update. Applies to \code{method = "EM"} only; \code{P_constraint_binding} is \code{NULL} for MLE fits. Because columns sum to 1, the bound implies each transition-matrix diagonal entry is at most \code{1 - (k-1)*em_transition_constraint}; at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05 caps diagonal persistence at 0.90 for \code{k = 3}). The constrained update is the exact maximizer of the expected complete-data log-likelihood over the bounded simplex (a water-filling solution), so
-#'    the EM monotone-ascent property is preserved (Kim and Taylor, 1995). Intended for comparability with procedures that require transition probabilities bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). Applies to the EM path only; for \code{method = "MLE"} use \code{mle_theta_low}/\code{mle_theta_upp}. Fitted entries at the bound are reported in \code{P_constraint_binding} and their standard errors are set to \code{NA} (boundary estimates).
+#'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
+#'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
+#'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
+#'    (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
+#'    caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
+#'    transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
+#'    value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
+#'    update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
+#'    bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
+#'    (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
+#'    the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
+#'    limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
+#'    bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
+#'    2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
+#'    (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
+#'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
+#'    \code{\link{LMCLRTest}}).
+#'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
+#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
+#'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
+#'    or remove one.
 #'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the long-standing unconstrained update, including its margin-0 stationarity guard, decision-for-decision. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
-#'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); by default \code{MMCLRTest} aligns its nuisance search set with the margin (control \code{box_match_constraints}). A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
+#'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
 #'    (its constraint tolerance) is projected onto it.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
@@ -1932,6 +1990,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
               em_transition_constraint = 0,
+              transition_constraint = 0,
               stationarity_constraint = 0,
               init_method = NULL,
               method = "EM",
@@ -1981,12 +2040,11 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   }else{
     0
   }
-  # ----- Transition-probability bound (constrained EM for P): p_ij >= eps with
-  # eps = em_transition_constraint (absolute probability; 0 disables). eps must
-  # leave the constrained simplex nonempty; see the control documentation.
-  if (isTRUE(con$em_transition_constraint >= 1/k)){
-    stop("em_transition_constraint must be less than 1/k.")
-  }
+  # ----- Transition-probability bound: p_ij >= eps, with eps given by the
+  # control transition_constraint (or its earlier name em_transition_constraint);
+  # an absolute probability, 0 disables. Imposed by the EM M-step or, under
+  # MLE, as lower limits in the optimizer. eps must be less than 1/k.
+  con <- .resolve_transition_constraint(con, namc, "MSARXmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
   # ----- Stationarity margin (control stationarity_constraint): the fitted
   # AR block is constrained to companion spectral radius <= 1 - delta
@@ -2103,6 +2161,8 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
+      optim_options$mle_theta_low <- con$mle_theta_low
+      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- MSARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
@@ -2163,11 +2223,8 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
-  out$P_constraint_binding <- if (identical(con$method, "EM")){
-    .P_bound_binding(out$P, init_mdl$P_bound)
-  }else{
-    NULL
-  }
+  out$transition_constraint <- con$transition_constraint
+  out$P_constraint_binding <- .P_bound_binding(out$P, init_mdl$P_bound)
   out$stationarity_constraint <- con[["stationarity_constraint"]]
   out$phi_constraint_binding <- if (isTRUE(init_mdl$phi_margin > 0)){
     .phi_margin_binding(out$phi, init_mdl$phi_margin)
@@ -2206,8 +2263,28 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
 #'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
-#'  \item em_transition_constraint: Double bounding the transition probabilities away from the boundary during EM estimation: \code{p_ij >= em_transition_constraint} for every entry of the transition matrix (which implies \code{p_ij <= 1 - em_transition_constraint}). Must be less than \code{1/k}; \code{0} (the default) or a negative value disables the constraint and reproduces the unconstrained update. Applies to \code{method = "EM"} only; \code{P_constraint_binding} is \code{NULL} for MLE fits. Because columns sum to 1, the bound implies each transition-matrix diagonal entry is at most \code{1 - (k-1)*em_transition_constraint}; at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05 caps diagonal persistence at 0.90 for \code{k = 3}). The constrained update is the exact maximizer of the expected complete-data log-likelihood over the bounded simplex (a water-filling solution), so
-#'    the EM monotone-ascent property is preserved (Kim and Taylor, 1995). Intended for comparability with procedures that require transition probabilities bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). Applies to the EM path only; for \code{method = "MLE"} use \code{mle_theta_low}/\code{mle_theta_upp}. Fitted entries at the bound are reported in \code{P_constraint_binding} and their standard errors are set to \code{NA} (boundary estimates).
+#'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
+#'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
+#'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
+#'    (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
+#'    caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
+#'    transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
+#'    value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
+#'    update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
+#'    bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
+#'    (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
+#'    the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
+#'    limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
+#'    bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
+#'    2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
+#'    (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
+#'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
+#'    \code{\link{LMCLRTest}}).
+#'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
+#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
+#'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
+#'    or remove one.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
@@ -2288,6 +2365,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
               em_transition_constraint = 0,
+              transition_constraint = 0,
               stationarity_constraint = 0,
               init_method = NULL,
               method = "EM",
@@ -2336,12 +2414,11 @@ MSVARmdl <- function(Y, p, k, control = list()){
   }else{
     0
   }
-  # ----- Transition-probability bound (constrained EM for P): p_ij >= eps with
-  # eps = em_transition_constraint (absolute probability; 0 disables). eps must
-  # leave the constrained simplex nonempty; see the control documentation.
-  if (isTRUE(con$em_transition_constraint >= 1/k)){
-    stop("em_transition_constraint must be less than 1/k.")
-  }
+  # ----- Transition-probability bound: p_ij >= eps, with eps given by the
+  # control transition_constraint (or its earlier name em_transition_constraint);
+  # an absolute probability, 0 disables. Imposed by the EM M-step or, under
+  # MLE, as lower limits in the optimizer. eps must be less than 1/k.
+  con <- .resolve_transition_constraint(con, namc, "MSVARmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
   if (.validate_stationarity_constraint(con[["stationarity_constraint"]], "MSVARmdl") > 0){
     stop("MSVARmdl: 'stationarity_constraint' is not implemented for multivariate models (the VAR stationarity region requires its own constrained-update design); it is available for the univariate AR classes.")
@@ -2457,6 +2534,8 @@ MSVARmdl <- function(Y, p, k, control = list()){
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
+      optim_options$mle_theta_low <- con$mle_theta_low
+      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
@@ -2527,11 +2606,8 @@ MSVARmdl <- function(Y, p, k, control = list()){
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
-  out$P_constraint_binding <- if (identical(con$method, "EM")){
-    .P_bound_binding(out$P, init_mdl$P_bound)
-  }else{
-    NULL
-  }
+  out$transition_constraint <- con$transition_constraint
+  out$P_constraint_binding <- .P_bound_binding(out$P, init_mdl$P_bound)
   if (con$getSE==TRUE){
     # Parameters at a binding constraint (variance floor, transition bound,
     # stationarity margin) are held fixed inside .compute_se(): they get NA and
@@ -2566,8 +2642,28 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
 #'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
-#'  \item em_transition_constraint: Double bounding the transition probabilities away from the boundary during EM estimation: \code{p_ij >= em_transition_constraint} for every entry of the transition matrix (which implies \code{p_ij <= 1 - em_transition_constraint}). Must be less than \code{1/k}; \code{0} (the default) or a negative value disables the constraint and reproduces the unconstrained update. Applies to \code{method = "EM"} only; \code{P_constraint_binding} is \code{NULL} for MLE fits. Because columns sum to 1, the bound implies each transition-matrix diagonal entry is at most \code{1 - (k-1)*em_transition_constraint}; at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05 caps diagonal persistence at 0.90 for \code{k = 3}). The constrained update is the exact maximizer of the expected complete-data log-likelihood over the bounded simplex (a water-filling solution), so
-#'    the EM monotone-ascent property is preserved (Kim and Taylor, 1995). Intended for comparability with procedures that require transition probabilities bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). Applies to the EM path only; for \code{method = "MLE"} use \code{mle_theta_low}/\code{mle_theta_upp}. Fitted entries at the bound are reported in \code{P_constraint_binding} and their standard errors are set to \code{NA} (boundary estimates).
+#'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
+#'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
+#'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
+#'    (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
+#'    caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
+#'    transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
+#'    value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
+#'    update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
+#'    bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
+#'    (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
+#'    the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
+#'    limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
+#'    bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
+#'    2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
+#'    (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
+#'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
+#'    \code{\link{LMCLRTest}}).
+#'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
+#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
+#'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
+#'    or remove one.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
@@ -2649,6 +2745,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
               em_transition_constraint = 0,
+              transition_constraint = 0,
               stationarity_constraint = 0,
               init_method = NULL,
               method = "EM",
@@ -2698,12 +2795,11 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   }else{
     0
   }
-  # ----- Transition-probability bound (constrained EM for P): p_ij >= eps with
-  # eps = em_transition_constraint (absolute probability; 0 disables). eps must
-  # leave the constrained simplex nonempty; see the control documentation.
-  if (isTRUE(con$em_transition_constraint >= 1/k)){
-    stop("em_transition_constraint must be less than 1/k.")
-  }
+  # ----- Transition-probability bound: p_ij >= eps, with eps given by the
+  # control transition_constraint (or its earlier name em_transition_constraint);
+  # an absolute probability, 0 disables. Imposed by the EM M-step or, under
+  # MLE, as lower limits in the optimizer. eps must be less than 1/k.
+  con <- .resolve_transition_constraint(con, namc, "MSVARXmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
   if (.validate_stationarity_constraint(con[["stationarity_constraint"]], "MSVARXmdl") > 0){
     stop("MSVARXmdl: 'stationarity_constraint' is not implemented for multivariate models (the VAR stationarity region requires its own constrained-update design); it is available for the univariate AR classes.")
@@ -2819,6 +2915,8 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
+      optim_options$mle_theta_low <- con$mle_theta_low
+      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
@@ -2891,11 +2989,8 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
-  out$P_constraint_binding <- if (identical(con$method, "EM")){
-    .P_bound_binding(out$P, init_mdl$P_bound)
-  }else{
-    NULL
-  }
+  out$transition_constraint <- con$transition_constraint
+  out$P_constraint_binding <- .P_bound_binding(out$P, init_mdl$P_bound)
   if (con$getSE==TRUE){
     # Parameters at a binding constraint (variance floor, transition bound,
     # stationarity margin) are held fixed inside .compute_se(): they get NA and

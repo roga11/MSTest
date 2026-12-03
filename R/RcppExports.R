@@ -190,7 +190,7 @@ compu_tstat <- function(theta_h0, mdl_h0, LT_h1, p, q, k0, exog) {
 #' model of each draw is warm-started from that draw's own null-model fit (regime-duplication
 #' embedding; see \code{\link{warmstart_theta}}). Simulated LR statistics are non-negative by
 #' construction: for \code{k0 > 1} the null log-likelihood is floored at the one-regime fit,
-#' and negative values (numerical optimization artifacts) are set to 0, identically to the
+#' and negative values are set to 0, identically to the
 #' treatment of the observed statistic.
 #'
 #' @param mdl_h0 List with restricted model properties.

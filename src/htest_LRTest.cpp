@@ -277,7 +277,7 @@ double compu_tstat(arma::vec theta_h0, List mdl_h0, double LT_h1, int p, int q, 
 //' model of each draw is warm-started from that draw's own null-model fit (regime-duplication
 //' embedding; see \code{\link{warmstart_theta}}). Simulated LR statistics are non-negative by
 //' construction: for \code{k0 > 1} the null log-likelihood is floored at the one-regime fit,
-//' and negative values (numerical optimization artifacts) are set to 0, identically to the
+//' and negative values are set to 0, identically to the
 //' treatment of the observed statistic.
 //'
 //' @param mdl_h0 List with restricted model properties.
@@ -425,7 +425,9 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
       LRT_finite = std::isfinite(LRT_i);
       if (LRT_finite && (LRT_i < 0.0)) {
         // LR >= 0 by construction for nested models (the null fit embeds into the
-        // alternative space with equal likelihood); a negative value is numerical.
+        // alternative space with equal likelihood); a negative value comes from
+        // the optimization, or from settings under which the null is not nested
+        // in the alternative.
         // Cap at 0, identically to the observed statistic on the R side.
         if (LRT_i < -1e-6) { n_capped++; if (LRT_i < worst_neg) worst_neg = LRT_i; }
         LRT_i = 0.0;
@@ -489,7 +491,7 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
     Rcpp::warning("LR_samp_dist: %.1f%% of MC draws produced non-finite LRT statistics. Null distribution may be unreliable.", 100.0*total_na/N);
   }
   if (n_capped > 0) {
-    Rcpp::warning("LR_samp_dist: %d of %d simulated LR statistics were negative (largest magnitude %.3g; numerical optimization artifact) and were set to 0. Consider a higher 'use_diff_init'.", n_capped, N, -worst_neg);
+    Rcpp::warning("LR_samp_dist: %d of %d simulated LR statistics were negative (largest magnitude %.3g) and were set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", n_capped, N, -worst_neg);
   }
   return(LRT_N);
 }

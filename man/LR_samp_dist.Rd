@@ -47,7 +47,7 @@ When \code{init_method = "warmstart"} is present in \code{mdl_h1_control}, the a
 model of each draw is warm-started from that draw's own null-model fit (regime-duplication
 embedding; see \code{\link{warmstart_theta}}). Simulated LR statistics are non-negative by
 construction: for \code{k0 > 1} the null log-likelihood is floored at the one-regime fit,
-and negative values (numerical optimization artifacts) are set to 0, identically to the
+and negative values are set to 0, identically to the
 treatment of the observed statistic.
 }
 \references{

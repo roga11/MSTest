@@ -25,6 +25,24 @@ LMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
   \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
   \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw; combined with the LR >= 0 policy this makes negative LR statistics essentially impossible. \code{"random"} reproduces the legacy behavior (random starts only).
+  \item transition_constraint_h0, transition_constraint_h1: Doubles bounding the transition probabilities of
+    the null (\code{k0}-regime) and of the alternative (\code{k1}-regime) fit away from 0 and 1: every
+    transition probability of that fit is at least the value given (see \code{transition_constraint} in
+    \code{\link{MSARmdl}}). Each bound is applied identically to the fit on the observed data and to the
+    corresponding fit on every simulated sample, under EM and under MLE. Default is \code{0} for both (no
+    bound). Any non-negative values are accepted, and the null's bound may be larger or smaller than the
+    alternative's; a negative value is an error, and so is a value of \code{1/k} or more for a \code{k}-regime
+    model, because no transition matrix satisfies it. A bound stated in \code{mdl_h0_control} or
+    \code{mdl_h1_control} (\code{transition_constraint}) takes precedence over the corresponding setting here.
+    \code{transition_constraint_h0} has no effect when \code{k0 = 1} (a one-regime model has no transition
+    matrix). Depending on the two bounds the null model need not be nested in the alternative, and the
+    likelihood-ratio statistic can then be negative; it is set to 0, by the same rule for the observed and the
+    simulated samples. For \code{k0 >= 2} and \code{k1 = k0 + m}, a sufficient condition for nesting is \code{(m
+    + 1) * transition_constraint_h1 <= transition_constraint_h0}, with the same variance floor, stationarity
+    margin and switching settings on both fits; with \code{k0 = 1} any alternative bound keeps the models
+    nested. The asymptotic results of Rodriguez-Rondon and Dufour (2026) for this test are stated for fits with
+    positive bounds; the function does not require it, so to stay within those results set both bounds to
+    positive values.
   \item mdl_h0_control: List with restricted model options. See \code{\link{Nmdl}}, \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
   \item mdl_h1_control: List with unrestricted model options. See \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
   \item use_diff_init_sim: Value which determines the number of initial values to use when estimating models for null distribution. Default is set to use the same as specified in \code{mdl_h0_control} and \code{mdl_h1_control}.
@@ -49,7 +67,16 @@ their work, this test can be applied in very general settings and can be used
 to compare varioous regimes under the null and under the alternative.
 }
 \section{Numerical policy for the LR statistic}{
- For nested models the LR statistic is non-negative by construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative computed value can only be a numerical optimization artifact. Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make the test conservative. The regime variances are bounded away from zero
+ For nested models the LR statistic is non-negative by
+construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
+computed value is a numerical optimization artifact, unless the settings make the null model not nested in
+the alternative (for example a larger transition bound or variance floor on the alternative than on the
+null). Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on
+both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the
+magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at
+the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
+Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
+the test conservative. The regime variances are bounded away from zero
   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
 }
 

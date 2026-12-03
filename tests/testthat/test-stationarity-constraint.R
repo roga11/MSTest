@@ -352,10 +352,11 @@ test_that("margin gate helper: candidates beyond the radius bound are penalized 
   expect_equal(calls, 1L); expect_equal(env$margin_hits, 3L)
 })
 
-test_that("MMCLRTest: box_match_constraints clamps the search to the margin at p = 1; FALSE warns and leaves the box", {
+test_that("MMCLRTest: box_match_constraints = TRUE clamps the search to the margin at p = 1; the default leaves the box, without a warning", {
   skip_on_cran()
   set.seed(21); y <- as.matrix(cumsum(rnorm(250)))   # LRT_0 > 0 on this draw, so the search runs
   base <- list(N = 19, mc_seed = 77, maxit = 3, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
+               box_match_constraints = TRUE,
                mdl_h0_control = list(stationarity_constraint = 0.05, getSE = FALSE),
                mdl_h1_control = list(stationarity_constraint = 0.05, getSE = FALSE, use_diff_init = 2))
   m <- suppressWarnings(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = base))
@@ -367,9 +368,11 @@ test_that("MMCLRTest: box_match_constraints clamps the search to the margin at p
   expect_lte(as.numeric(m$optim_diagnostics$evaluated_range["max", pp]), 1 - 0.05 + 1e-12)
   expect_true(is.integer(m$optim_diagnostics$margin_penalty_hits))
   w <- character(0)
-  m0 <- withCallingHandlers(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = c(base, list(box_match_constraints = FALSE))),
+  # the default (box_match_constraints = FALSE): the fits obey the margin, the search set is left alone, no warning
+  m0 <- withCallingHandlers(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = base[names(base) != "box_match_constraints"]),
           warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
-  expect_true(any(grepl("may extend beyond the constrained parameter space", w)))
+  expect_false(any(grepl("box_match_constraints", w)))
+  expect_true(isTRUE(m0$mdl_h0$phi_constraint_binding))
   expect_gt(as.numeric(m0$theta_upp[pp]), 1 - 0.05)
   expect_true(is.na(m0$optim_diagnostics$margin_penalty_hits))
   # without any estimation constraint the control is inert: no warning, ordinary box
@@ -379,7 +382,7 @@ test_that("MMCLRTest: box_match_constraints clamps the search to the margin at p
   expect_true(is.na(m1$optim_diagnostics$margin_penalty_hits))
 })
 
-test_that("MMCLRTest: a transition-probability bound clamps the P box to the bounded simplex; contradictions error", {
+test_that("MMCLRTest: a transition-probability bound never limits the P box; contradictory margin settings error", {
   skip_on_cran()
   set.seed(31)
   sim <- simuMSAR(list(n = 150, k = 2, mu = c(-1, 1), sigma = c(1, 1), phi = 0.3, P = matrix(c(0.9, 0.1, 0.1, 0.9), 2, 2), burnin = 50))
@@ -387,18 +390,17 @@ test_that("MMCLRTest: a transition-probability bound clamps the P box to the bou
   ctl <- list(N = 19, mc_seed = 5, maxit = 2, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
               mdl_h0_control = list(em_transition_constraint = 0.05, getSE = FALSE, use_diff_init = 2),
               mdl_h1_control = list(em_transition_constraint = 0.05, getSE = FALSE, use_diff_init = 2))
-  m <- suppressWarnings(MMCLRTest(y, p = 1, k0 = 2, k1 = 3, control = ctl))
-  Pp <- which(as.numeric(m$mdl_h0$theta_P_ind) == 1)
-  expect_true(all(as.numeric(m$theta_low[Pp]) >= 0.05))
-  expect_true(all(as.numeric(m$theta_upp[Pp]) <= 1 - 0.05))
-  w <- character(0)
-  m0 <- withCallingHandlers(MMCLRTest(y, p = 1, k0 = 2, k1 = 3, control = c(ctl, list(box_match_constraints = FALSE))),
-          warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
-  expect_true(any(grepl("may extend beyond the constrained parameter space", w)))
-  expect_true(any(as.numeric(m0$theta_low[Pp]) < 0.05))
-  expect_error(MMCLRTest(y, p = 1, k0 = 2, k1 = 3, control = list(box_boundary = "union", burnin = 0,
-                         mdl_h0_control = list(em_transition_constraint = 0.05))), "P_low = 0")
-  expect_error(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(stationary_constraint = FALSE,
+  # the bound restricts the fits only: the search set reaches below it, with the switch off (default) or on
+  for (sw in c(FALSE, TRUE)){
+    w <- character(0)
+    m <- withCallingHandlers(MMCLRTest(y, p = 1, k0 = 2, k1 = 3, control = c(ctl, list(box_match_constraints = sw))),
+           warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
+    Pp <- which(as.numeric(m$mdl_h0$theta_P_ind) == 1)
+    expect_true(all(m$mdl_h0$P >= 0.05))
+    expect_true(any(as.numeric(m$theta_low[Pp]) < 0.05))
+    expect_false(any(grepl("box_match_constraints", w)))
+  }
+  expect_error(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(stationary_constraint = FALSE, box_match_constraints = TRUE,
                          mdl_h0_control = list(stationarity_constraint = 0.05))), "contradictory")
   expect_error(MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(box_match_constraints = NA)), "TRUE or FALSE")
 })
@@ -447,6 +449,7 @@ test_that("MMCLRTest: at p = 2 the margin gate excludes candidates beyond the ma
   set.seed(12)   # AR(2) with a mean shift: the unconstrained fit has radius 0.956, so the constrained fit binds at 0.95 and the eps box straddles the margin
   y <- as.matrix(as.numeric(arima.sim(list(ar = c(0.75, 0.22)), n = 300)) + rep(c(0, 3), each = 150))
   ctl <- list(N = 19, mc_seed = 42, maxit = 8, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
+              box_match_constraints = TRUE,
               mdl_h0_control = list(stationarity_constraint = 0.05, getSE = FALSE),
               mdl_h1_control = list(stationarity_constraint = 0.05, getSE = FALSE, use_diff_init = 2))
   m <- suppressWarnings(MMCLRTest(y, p = 2, k0 = 1, k1 = 2, control = ctl))
@@ -465,17 +468,19 @@ test_that("MMCLRTest: at p = 2 the margin gate excludes candidates beyond the ma
   expect_error(MMCLRTest(y, p = 2, k0 = 1, k1 = 2, control = c(ctl, list(box_include = binc))), "contradictory")
 })
 
-test_that("MLE null with a binding margin: the fit sits inside the margin and MMCLRTest's aligned box accepts it; the P bound is not aligned for MLE", {
+test_that("MLE null with a binding margin: the fit sits inside the margin and MMCLRTest's aligned box accepts it; the P bound limits the fit, not the box", {
   skip_on_cran()
   set.seed(21); y <- as.matrix(cumsum(rnorm(150)))
   f <- suppressWarnings(MSARmdl(y, p = 1, k = 2, control = list(method = "MLE", stationarity_constraint = 0.05, getSE = FALSE, use_diff_init = 1)))
   expect_lte(MSTest:::.phi_companion_radius(as.numeric(f$phi)), 0.95)
   ctl <- list(N = 19, mc_seed = 7, maxit = 2, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
+              box_match_constraints = TRUE,
               mdl_h0_control = list(method = "MLE", stationarity_constraint = 0.05, em_transition_constraint = 0.05, getSE = FALSE, use_diff_init = 1),
               mdl_h1_control = list(method = "MLE", stationarity_constraint = 0.05, getSE = FALSE, use_diff_init = 1))
   m <- suppressWarnings(MMCLRTest(y, p = 1, k0 = 2, k1 = 3, control = ctl))
   pp <- which(as.numeric(m$mdl_h0$theta_phi_ind) == 1)
   expect_equal(as.numeric(m$theta_upp[pp]), 1 - 0.05, tolerance = 0)
   Pp <- which(as.numeric(m$mdl_h0$theta_P_ind) == 1)
-  expect_true(any(as.numeric(m$theta_low[Pp]) < 0.05))     # MLE ignores em_transition_constraint, so the P box is not clamped
+  expect_true(all(m$mdl_h0$P >= 0.05))                     # the MLE fit obeys the transition bound
+  expect_true(any(as.numeric(m$theta_low[Pp]) < 0.05))     # the search set is not limited by it
 })

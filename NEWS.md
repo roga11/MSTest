@@ -1,3 +1,53 @@
+# MSTest 0.1.9.9018
+
+## Bounds on the transition probabilities
+
+* New model control `transition_constraint` for the Markov switching estimation
+  functions: every transition probability of the fit is at least that value
+  (so no probability is 0 or 1). It applies under both estimation methods:
+  with `method = "EM"` exactly as `em_transition_constraint` did, and now also
+  with `method = "MLE"`, where it was previously ignored.
+  `em_transition_constraint` remains accepted as an earlier name with the same
+  meaning; the fitted model reports the bound under both names. A bound of
+  `1/k` or more for a `k`-regime model is an error, as before. A negative bound
+  is now an error as well (earlier versions treated a negative
+  `em_transition_constraint` as "no bound"; use `0` for that).
+* `LMCLRTest()`, `MMCLRTest()` and the augmented tests (`aURfixLMCTest()`,
+  `aBfixLMCTest()`, `aURdiffLMCTest()`, `aURdiffMMCTest()`) accept
+  `transition_constraint_h0` and `transition_constraint_h1` in `control`: the
+  bound for the null fit and for the alternative fit, applied identically to
+  the observed data and to every simulated sample. The default is 0 for both
+  (no bound), so default results are unchanged. A bound stated in
+  `mdl_h0_control` or `mdl_h1_control` takes precedence.
+* Estimation constraints and the limits of the `MMCLRTest()` search set are now
+  separate settings:
+    - A bound on the transition probabilities never limits the search set
+      (previously, with the default `box_match_constraints = TRUE`, a bound in
+      `mdl_h0_control` cut the search box to the bounded region and the
+      boundary procedures `box_boundary` could not be used with it). The
+      boundary procedures now run with a bounded null fit.
+    - `box_match_constraints` now defaults to `FALSE`. Set it to `TRUE` to also
+      impose the null fit's stationarity margin (`stationarity_constraint`) on
+      the search set, as the default did before. Scripts that relied on that
+      default must now set it explicitly.
+* When `mdl_h0_control` states a variance floor (`em_variance_constraint`) and
+  `mdl_h1_control` states none, and the null has two or more regimes, the
+  alternative now uses the null's floor (with a warning when this changes it),
+  so that both fits obey the same floor. The same holds for
+  `mle_variance_constraint`. State the floor in `mdl_h1_control` to choose a
+  different one.
+* The warning given when a likelihood-ratio statistic is negative and set to 0
+  now names both possible causes: the optimization, or settings under which
+  the null model is not nested in the alternative.
+* The help page of `MMCLRTest()` explains how to search a transition
+  probability over the whole interval from 0 to 1 (a vector `eps`).
+
+## Other fixes
+
+* With `method = "MLE"` and starting values supplied through `init_theta`, the
+  parameter limits `mle_theta_low` and `mle_theta_upp` were ignored. They are
+  now applied, as they already were without `init_theta`.
+
 # MSTest 0.1.9.9017
 
 ## New output flags

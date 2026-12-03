@@ -205,12 +205,39 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #'   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
 #'   \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
 #'   \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw; combined with the LR >= 0 policy this makes negative LR statistics essentially impossible. \code{"random"} reproduces the legacy behavior (random starts only).
+#'   \item transition_constraint_h0, transition_constraint_h1: Doubles bounding the transition probabilities of
+#'     the null (\code{k0}-regime) and of the alternative (\code{k1}-regime) fit away from 0 and 1: every
+#'     transition probability of that fit is at least the value given (see \code{transition_constraint} in
+#'     \code{\link{MSARmdl}}). Each bound is applied identically to the fit on the observed data and to the
+#'     corresponding fit on every simulated sample, under EM and under MLE. Default is \code{0} for both (no
+#'     bound). Any non-negative values are accepted, and the null's bound may be larger or smaller than the
+#'     alternative's; a negative value is an error, and so is a value of \code{1/k} or more for a \code{k}-regime
+#'     model, because no transition matrix satisfies it. A bound stated in \code{mdl_h0_control} or
+#'     \code{mdl_h1_control} (\code{transition_constraint}) takes precedence over the corresponding setting here.
+#'     \code{transition_constraint_h0} has no effect when \code{k0 = 1} (a one-regime model has no transition
+#'     matrix). Depending on the two bounds the null model need not be nested in the alternative, and the
+#'     likelihood-ratio statistic can then be negative; it is set to 0, by the same rule for the observed and the
+#'     simulated samples. For \code{k0 >= 2} and \code{k1 = k0 + m}, a sufficient condition for nesting is \code{(m
+#'     + 1) * transition_constraint_h1 <= transition_constraint_h0}, with the same variance floor, stationarity
+#'     margin and switching settings on both fits; with \code{k0 = 1} any alternative bound keeps the models
+#'     nested. The asymptotic results of Rodriguez-Rondon and Dufour (2026) for this test are stated for fits with
+#'     positive bounds; the function does not require it, so to stay within those results set both bounds to
+#'     positive values.
 #'   \item mdl_h0_control: List with restricted model options. See \code{\link{Nmdl}}, \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
 #'   \item mdl_h1_control: List with unrestricted model options. See \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
 #'   \item use_diff_init_sim: Value which determines the number of initial values to use when estimating models for null distribution. Default is set to use the same as specified in \code{mdl_h0_control} and \code{mdl_h1_control}.
 #' }
 #'
-#' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative computed value can only be a numerical optimization artifact. Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make the test conservative. The regime variances are bounded away from zero
+#' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by
+#' construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
+#' computed value is a numerical optimization artifact, unless the settings make the null model not nested in
+#' the alternative (for example a larger transition bound or variance floor on the alternative than on the
+#' null). Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on
+#' both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the
+#' magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at
+#' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
+#' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
+#' the test conservative. The regime variances are bounded away from zero
 #'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
 #'
 #' @return List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
@@ -235,6 +262,8 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
               workers = 0,
               mc_seed = NULL,
               init_method = "warmstart",
+              transition_constraint_h0 = 0,
+              transition_constraint_h1 = 0,
               mdl_h0_control = list(),
               mdl_h1_control = list(),
               use_diff_init_sim = NULL)
@@ -254,6 +283,12 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if (k1 <= k0){
     stop("LMCLRTest: k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
   }
+  # ----- Transition bounds given at the level of the test: each is written into
+  # the corresponding model control unless that control states a bound of its
+  # own. The controls are then used for the observed fit and, unchanged, for
+  # every simulated sample, so the same bound applies on both sides.
+  con$mdl_h0_control <- .apply_test_transition_constraint(con$mdl_h0_control, con[["transition_constraint_h0"]], k0, "transition_constraint_h0", "LMCLRTest")
+  con$mdl_h1_control <- .apply_test_transition_constraint(con$mdl_h1_control, con[["transition_constraint_h1"]], k1, "transition_constraint_h1", "LMCLRTest")
   # ----- Seed RNG for reproducible estimation (random initial values in EM)
   if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
   # ----- Estimate models using observed data
@@ -262,6 +297,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # before the alternative is estimated, so the two cannot disagree.
   con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
   con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, "LMCLRTest", p)
+  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
   if ((con$init_method == "warmstart") && (k1 > 1)){
     # Warm-start the alternative model from the null fit (regime-duplication
     # embedding, see warmstart_theta); deterministic, so the RNG stream and the
@@ -333,10 +369,11 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   }
   if (LRT_0 < 0){
     # LR >= 0 by construction for nested models (the null fit embeds into the
-    # alternative space with equal likelihood); a negative value is a numerical
-    # optimization artifact. Cap at 0, identically to the simulated statistics.
+    # alternative space with equal likelihood); a negative value comes from the
+    # optimization, or from settings under which the null is not nested in the
+    # alternative. Cap at 0, identically to the simulated statistics.
     if (LRT_0 < -1e-6){
-      warning(sprintf("LMCLRTest: the observed LR statistic was negative (%.3g; numerical optimization artifact) and was set to 0. Consider a higher 'use_diff_init'.", LRT_0))
+      warning(sprintf("LMCLRTest: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", LRT_0))
     }
     LRT_0 <- 0
   }
@@ -1136,7 +1173,23 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw. \code{"random"} reproduces the legacy behavior.
 #'   \item crn: Boolean determining whether common random numbers are used across the nuisance-parameter search (default \code{TRUE}): an identical estimation-RNG stream (EM starting values; master and worker streams) is replayed at every candidate theta evaluation, so that together with the pre-drawn innovations the MC p-value is a deterministic function of theta (Dufour 2006, Prop. 4.2, with the estimation randomness folded into the fixed disturbance vector). This removes optimizer objective noise and guarantees \code{pval >= pval_0} exactly. Set to \code{FALSE} for the legacy behavior (estimation randomness evolves across evaluations; still valid, but the objective is noisy and the reported maximum tends to be conservative). Note: with \code{init_method = "random"}, \code{crn = FALSE}, \code{workers = 0} and no \code{mc_seed}, a script-seeded call reproduces version 0.1.9 bit-for-bit.
 #'   \item type: String that determines the type of optimization algorithm used. Arguments allowed are: \code{"pso"}, \code{"GenSA"}, and \code{"GA"}. Default is \code{"pso"}.
-#'   \item eps: Double, or a vector of length \code{length(mdl_h0$theta)}, determining the half-width of the search box around \code{theta_0} for each parameter (a scalar is recycled to every coordinate; a vector lets the search be narrower for some parameters, e.g. transition probabilities, and wider for others, e.g. means -- entries are matched to \code{names(mdl_h0$theta)} positionally, i.e. in \code{theta}'s own order, so mind that a transition-probability entry named \code{p_12} is matrix entry \code{P[2,1]}). Every entry must be finite and non-negative; a variance coordinate whose lower bound would reach zero is overridden by \code{variance_constraint} regardless of \code{eps}. \code{eps = 0} is valid and typically relies on \code{CI_union} to widen the box; with \code{type = "GenSA"} a zero entry is nudged to \code{1e-8} (GenSA errors on a genuinely zero-width bound; \code{pso}/\code{GA} do not). Default is \code{0.1}.
+#'   \item eps: Double, or a vector of length \code{length(mdl_h0$theta)}, determining the half-width of the
+#'     search box around \code{theta_0} for each parameter (a scalar is recycled to every coordinate; a vector lets
+#'     the search be narrower for some parameters, e.g. transition probabilities, and wider for others, e.g. means
+#'     -- entries are matched to \code{names(mdl_h0$theta)} positionally, i.e. in \code{theta}'s own order, so mind
+#'     that a transition-probability entry named \code{p_12} is matrix entry \code{P[2,1]}). Every entry must be
+#'     finite and non-negative; a variance coordinate whose lower bound would reach zero is overridden by
+#'     \code{variance_constraint} regardless of \code{eps}. \code{eps = 0} is valid and typically relies on
+#'     \code{CI_union} to widen the box; with \code{type = "GenSA"} a zero entry is nudged to \code{1e-8} (GenSA
+#'     errors on a genuinely zero-width bound; \code{pso}/\code{GA} do not). Default is \code{0.1}. To search a
+#'     transition probability over the whole interval from 0 to 1, give \code{eps} as a vector with \code{1} in the
+#'     positions of the transition probabilities (the last \code{k0 * k0} elements of \code{theta}; fit the null
+#'     model first to see the order) and keep \code{P_low = 0} and \code{P_upp = 1} (their defaults). The
+#'     transition matrix is searched through its free entries, one entry per column being determined by the column
+#'     sum, so for \code{k0 >= 3} many candidates of such a wide box are not valid transition matrices and are
+#'     discarded, which uses up part of the search budget. A candidate with an absorbing regime is simulated
+#'     starting in the first regime, so the simulated series, and the p-value at that candidate, depend on which
+#'     regime comes first in the ordering of the fitted null model.
 #'   \item CI_union: Boolean determining if union of set determined by \code{eps} and confidence set should be used to define consistent set for search. Default is \code{TRUE}.
 #'   \item lambda: Double determining penalty on nonlinear constraint. Default is \code{100}.
 #'   \item stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -1153,10 +1206,28 @@ MMC_bounds <- function(mdl_h0, con){
 #'     coefficients), so they keep their ordinary range in \code{"union"} mode and are held at their estimates in \code{"face"} mode; \code{Z} must be fixed (deterministic) or strictly exogenous regressors -- dummy variables are deterministic and fully supported. One scope note for the clean-block ranges: the consistency argument behind them attaches per coefficient, to coefficients whose regressor's information grows with the sample; a coefficient identified only by a fixed observation window (e.g. a short-lived dummy) is instead covered through the maintained containment of its range, so widen that coordinate's range if it matters. \code{"union"} stretches the ordinary search box per coordinate: the transient (rough) block's ranges are widened to the moment-anchored ranges of \code{boundary_R}, and the absorbing regime's transition-matrix column is stretched so the
 #'     boundary face (its diagonal equal to 1) is inside the box; one ordinary search runs over the stretched box. \code{"face"} searches the boundary face alone: the transient block over the \code{boundary_R} ranges with everything else fixed (the absorbing diagonal at exactly 1, the remaining parameters at their estimates); the reported \code{pval_proj} is then the evaluation at the (unclamped) boundary projection of the fitted parameters, and the search seed is that projection clamped into the box (for a multivariate model the clamped seed's transient covariance is repaired to positive definiteness by deterministic off-diagonal shrinkage when needed, reported in \code{seed_repair}). Default is \code{NULL} (off; the ordinary search).
 #'   \item boundary_R: List of moment-anchored ranges for the transient block when \code{box_boundary} is used: \code{mu_mult} (default \code{5}; each transient mean searched over its own series' \code{mean(y_i) +/- mu_mult * sd(y_i)}), \code{sigma_mult} (default \code{4}; each transient variance up to \code{sigma_mult * var(y_i)} and down to the EM regime-variance floor; transient covariances range over \code{+/- sqrt(U_i * U_j)} with \code{U_i} the realized variance upper ends, so any positive semi-definite covariance matrix whose variances fit the box has its covariances inside it automatically), and \code{p_range} (default \code{c(0.05, 0.95)}; transient-column transition probabilities). These ranges do the theory's coverage work for the parameters the pre-absorption era identifies, so a too-narrow choice loosens the size control; widen rather than narrow them.
-#'   \item box_match_constraints: Boolean. If \code{TRUE} (the default), the nuisance search set is aligned with the estimation constraints carried by \code{mdl_h0_control}: with a stationarity margin (\code{stationarity_constraint = delta}) the search stays inside the margin region -- the autoregressive box is clamped to \code{[-(1 - delta), 1 - delta]} at \code{p = 1}, and for any \code{p} a candidate whose companion spectral radius exceeds \code{1 - delta} is excluded before simulation (counted in \code{margin_penalty_hits}; the margin itself is defined for univariate models only); with a transition-probability bound (\code{em_transition_constraint = eps}, meaningful for \code{k0 > 1} and for EM nulls -- the bound is not part of the MLE path, so it is not aligned when \code{mdl_h0_control} sets \code{method = "MLE"}) \code{P_low} is raised to \code{eps} and \code{P_upp} lowered to \code{1 -
-#'     (k0 - 1) * eps}. A \code{box_include} autoregressive point outside the margin is contradictory and errors. The constrained fits obey these constraints on the observed and simulated sides, so this keeps the maximized test's search set equal to the maintained null parameter space, and the local test remains the search's seed point. It has no effect when no estimation constraint is set. A stationarity margin together with \code{stationary_constraint = FALSE} is contradictory and errors. If \code{FALSE}, the box is built as usual and a warning notes that the search set may extend beyond the constrained space. Default is \code{TRUE}.
+#'   \item box_match_constraints: Boolean. Estimation constraints and the limits of the search set are separate
+#'     settings: a constraint in the model controls restricts the fits, on the observed data and on every simulated
+#'     sample, and by itself leaves the set over which the p-value is maximized unchanged. If
+#'     \code{box_match_constraints = TRUE}, a stationarity margin set for the null fit
+#'     (\code{stationarity_constraint = delta} in \code{mdl_h0_control}) is also imposed on the search set: the
+#'     autoregressive box is cut to \code{[-(1 - delta), 1 - delta]} at \code{p = 1}, and for any \code{p} a
+#'     candidate whose companion spectral radius exceeds \code{1 - delta} is excluded before simulation (counted in
+#'     \code{margin_penalty_hits}; the margin is defined for univariate models only). A \code{box_include}
+#'     autoregressive point outside the margin, or \code{stationary_constraint = FALSE}, then contradicts the
+#'     margin and is an error. Set it to \code{TRUE} when the constraint is meant to define the null parameter
+#'     space itself, for example when comparing with a bootstrap test that assumes stationarity. A bound on the
+#'     transition probabilities (\code{transition_constraint}) never limits the search set; use \code{P_low} and
+#'     \code{P_upp} for that. Default is \code{FALSE}.
 #'   \item silence: Boolean determining if optimization steps should be silenced (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{FALSE}.
 #'   \item threshold_stop: Double determining the p-value level at which the nuisance-parameter search stops early (the search seeks the maximum p-value, so once a candidate reaches this level the test decision at any smaller significance level is settled). If the p-value at the initial values already satisfies \code{pval_0 >= threshold_stop}, the optimizer is skipped entirely and \code{pval = pval_0} is returned (with \code{mmc_optimout} set to an early-stop marker). Default is \code{1}, the largest possible p-value, so the search ends early only if a candidate attains a p-value of 1.
+#'   \item transition_constraint_h0, transition_constraint_h1: Doubles bounding the transition probabilities of
+#'     the null and of the alternative fit away from 0 and 1, as in \code{\link{LMCLRTest}}: applied identically to
+#'     the fits on the observed data and on every simulated sample, default \code{0} (no bound), a bound stated in
+#'     \code{mdl_h0_control} or \code{mdl_h1_control} takes precedence. These bounds restrict estimation only. They
+#'     do not limit the set over which the p-value is maximized: candidate values of the transition probabilities
+#'     can lie outside the bounds, down to 0 and up to 1 (use \code{P_low} and \code{P_upp} to limit the search
+#'     set).
 #'   \item mdl_h0_control: List with restricted model options. See \code{\link{Nmdl}}, \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
 #'   \item mdl_h1_control: List with unrestricted model options. See \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
 #'   \item use_diff_init_sim: Value which determines the number of initial values to use when estimating models for null distribution. Default is set to use the same as specified in \code{mdl_h0_control} and \code{mdl_h1_control}.
@@ -1195,7 +1266,16 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item boundary_mode, absorbing_regime, theta_face_proj, seed_repair: Present only when \code{box_boundary} is used -- the mode, the absorbing regime's index after canonical labeling (always \code{k0}), and (face mode) the unclamped boundary projection whose evaluation is \code{pval_proj} together with \code{seed_repair} (whether the clamped search seed's transient covariance needed the positive-definiteness repair, and the off-diagonal shrinkage factor applied). With \code{box_boundary} set, \code{mdl_h0} is returned in canonical regime order (see \code{\link{canonicalize_regimes}}).
 #' }
 #'
-#' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative computed value can only be a numerical optimization artifact. Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make the test conservative. The regime variances are bounded away from zero
+#' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by
+#' construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
+#' computed value is a numerical optimization artifact, unless the settings make the null model not nested in
+#' the alternative (for example a larger transition bound or variance floor on the alternative than on the
+#' null). Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on
+#' both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the
+#' magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at
+#' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
+#' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
+#' the test conservative. The regime variances are bounded away from zero
 #'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
 #'
 #' @references Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
@@ -1225,7 +1305,9 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
               box_include = NULL,
               box_boundary = NULL,
               boundary_R = NULL,
-              box_match_constraints = TRUE,
+              box_match_constraints = FALSE,
+              transition_constraint_h0 = 0,
+              transition_constraint_h1 = 0,
               mdl_h0_control = list(getSE = TRUE),
               mdl_h1_control = list(getSE = TRUE),
               use_diff_init_sim = NULL,
@@ -1252,30 +1334,31 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if (k1 <= k0){
     stop("MMCLRTest: k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
   }
+  # ----- Transition bounds given at the level of the test: each is written into
+  # the corresponding model control unless that control states a bound of its
+  # own. The controls are then used for the observed fit and, unchanged, for
+  # every simulated sample, so the same bound applies on both sides.
+  con$mdl_h0_control <- .apply_test_transition_constraint(con$mdl_h0_control, con[["transition_constraint_h0"]], k0, "transition_constraint_h0", "MMCLRTest")
+  con$mdl_h1_control <- .apply_test_transition_constraint(con$mdl_h1_control, con[["transition_constraint_h1"]], k1, "transition_constraint_h1", "MMCLRTest")
   if ((con$CI_union==TRUE) & ((con$mdl_h0_control$getSE==FALSE) | (con$mdl_h1_control$getSE==FALSE))){
     con$mdl_h0_control$getSE <- TRUE
     con$mdl_h1_control$getSE <- TRUE
     warning("getSE was changed to be 'TRUE' because CI_union is 'TRUE'.")
   }
-  # ----- Align the nuisance search set with the estimation constraints
-  # (control box_match_constraints). An estimation constraint in the model
-  # controls (a stationarity margin on the autoregressive block, a bound on
-  # the transition probabilities) defines the maintained null parameter space;
-  # the constrained fits obey it on the observed and simulated sides alike, so
-  # by default the search runs over that same space. Where the constraint set
-  # is a box it is imposed through the existing clamps (phi_low/phi_upp at
-  # p = 1, P_low/P_upp); the margin for p >= 2 is a set on the companion
-  # spectral radius, not a box, and is imposed as a penalty in the objective
-  # wrapper below, next to the plain stationarity penalty.
+  # ----- Optionally align the nuisance search set with the stationarity margin
+  # used in estimation (control box_match_constraints, off by default).
+  # Estimation constraints and the limits of the search set are independent
+  # settings: a constraint in the model controls restricts the fits (observed
+  # and simulated alike) and by itself leaves the search set unchanged. With
+  # box_match_constraints = TRUE the margin on the autoregressive block is also
+  # imposed on the search set: through phi_low/phi_upp at p = 1, and as a
+  # penalty in the objective wrapper below for p >= 2 (the margin is then a set
+  # on the companion spectral radius, not a box). A bound on the transition
+  # probabilities never limits the search set; use P_low/P_upp for that.
   if (!is.logical(con$box_match_constraints) || length(con$box_match_constraints) != 1L || is.na(con$box_match_constraints)){
     stop("MMCLRTest: 'box_match_constraints' must be TRUE or FALSE.")
   }
   sc_delta <- .validate_stationarity_constraint(con$mdl_h0_control[["stationarity_constraint"]], "MMCLRTest")
-  P_eps <- con$mdl_h0_control[["em_transition_constraint"]]
-  # The transition-probability bound is an EM-path constraint (MLE fits do not
-  # impose it), so it is aligned for EM nulls only.
-  h0_is_mle <- isTRUE(toupper(as.character(con$mdl_h0_control[["method"]])[1]) == "MLE")
-  P_eps <- if (k0 > 1 && !h0_is_mle && is.numeric(P_eps) && length(P_eps) == 1L && isTRUE(P_eps > 0)) as.numeric(P_eps) else 0
   margin_active <- con$box_match_constraints && sc_delta > 0 && p > 0 && q == 1
   if (con$box_match_constraints){
     if (sc_delta > 0 && p > 0){
@@ -1287,12 +1370,6 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
         con$phi_low <- if (is.null(con$phi_low)) -(1 - sc_delta) else pmax(con$phi_low, -(1 - sc_delta))
       }
     }
-    if (P_eps > 0){
-      con$P_low <- max(con$P_low, P_eps)
-      con$P_upp <- min(con$P_upp, 1 - (k0 - 1) * P_eps)
-    }
-  } else if ((sc_delta > 0 && p > 0) || P_eps > 0){
-    warning("MMCLRTest: box_match_constraints = FALSE with an estimation constraint in mdl_h0_control (stationarity_constraint / em_transition_constraint): the nuisance search set may extend beyond the constrained parameter space that the fits obey.")
   }
   # ----- Boundary box toggle: scope checks before any estimation. The boundary
   # family convention (transient-start simulation, burnin 0, canonical regime
@@ -1307,7 +1384,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
       stop("MMCLRTest: 'box_boundary' requires burnin = 0 -- the boundary family simulates every candidate transient-start (the chain initialized in the transient regime), and a burnin would consume the transient era and compare against the wrong process. Set control$burnin = 0 explicitly.")
     }
     if (con$P_upp < 1 || con$P_low > 0){
-      stop("MMCLRTest: 'box_boundary' requires P_low = 0 and P_upp = 1 -- the stretched box must reach the absorbing face (p = 1 and 0 entries), and a tighter clamp contradicts it (an 'em_transition_constraint' in mdl_h0_control imposes such a clamp through box_match_constraints).")
+      stop("MMCLRTest: 'box_boundary' requires P_low = 0 and P_upp = 1 -- the stretched box must reach the absorbing face (p = 1 and 0 entries), and a tighter clamp contradicts it.")
     }
     if (identical(con$box_boundary, "face") && !is.null(con$box_include)){
       stop("MMCLRTest: 'box_include' is not meaningful with box_boundary = \"face\" -- the face set is defined by the boundary_R ranges and the pinned coordinates, not by the eps/CI box that box_include stretches.")
@@ -1331,6 +1408,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # before the alternative is estimated, so the two cannot disagree.
   con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
   con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, "MMCLRTest", p)
+  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
   if ((con$init_method == "warmstart") && (k1 > 1)){
     # Warm-start the alternative model from the null fit (regime-duplication
     # embedding, see warmstart_theta); deterministic, so the RNG stream and the
@@ -1402,10 +1480,11 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   }
   if (LRT_0 < 0){
     # LR >= 0 by construction for nested models (the null fit embeds into the
-    # alternative space with equal likelihood); a negative value is a numerical
-    # optimization artifact. Cap at 0, identically to the simulated statistics.
+    # alternative space with equal likelihood); a negative value comes from the
+    # optimization, or from settings under which the null is not nested in the
+    # alternative. Cap at 0, identically to the simulated statistics.
     if (LRT_0 < -1e-6){
-      warning(sprintf("MMCLRTest: the observed LR statistic was negative (%.3g; numerical optimization artifact) and was set to 0. Consider a higher 'use_diff_init'.", LRT_0))
+      warning(sprintf("MMCLRTest: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", LRT_0))
     }
     LRT_0 <- 0
   }

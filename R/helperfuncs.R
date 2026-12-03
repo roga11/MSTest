@@ -146,7 +146,7 @@ argrid_MSVARmdl <- function(mu, sigma, k, ar, msmu, msvar){
 #'   \item a regime variance at the variance floor (\code{em_variance_constraint});
 #'     for several series the whole covariance matrix of that regime;
 #'   \item a transition probability at the bound set by
-#'     \code{em_transition_constraint}, or within \code{1/n} of 0 or 1, where
+#'     \code{transition_constraint} (under EM or MLE), or within \code{1/n} of 0 or 1, where
 #'     \code{n} is the number of observations used in estimation (fewer than one
 #'     such transition is then expected in the sample, so the data cannot
 #'     distinguish the estimate from the bound); a column of the transition matrix
@@ -309,7 +309,7 @@ thetaSE <- function(mdl){
 # and they are left out of the matrix that is inverted, so the other standard
 # errors are those of the model with these parameters known.
 #   - regime variance (covariance block) at the variance floor;
-#   - transition probability at a user bound (em_transition_constraint);
+#   - transition probability at a user bound (transition_constraint);
 #   - transition probability within 1/n of 0 or 1: fewer than one such
 #     transition is expected in a sample of n observations, so the data cannot
 #     tell the value from the bound;
@@ -361,7 +361,7 @@ thetaSE <- function(mdl){
     Pind <- (npar - k * k + 1L):npar
     Pv   <- th[Pind]
     fP   <- rep(FALSE, k * k)
-    # user bound (EM fits only, as in estimation), recomputed from theta
+    # user bound (transition_constraint), recomputed from theta
     if (!is.null(mdl$P_constraint_binding)){
       b <- .P_bound_binding(matrix(Pv, k, k), mdl$em_transition_constraint)
       if (!is.null(b)) fP <- fP | as.vector(b)
@@ -1365,6 +1365,42 @@ interMSVARmdl <- function(mdl){
   th
 }
 
+# Box limits for the MLE optimizer with a transition-probability bound eps:
+# the lower limit of every transition entry (the last k*k elements of theta) is
+# raised to eps. The upper limit 1 - (k-1) eps is not added: it follows from the
+# lower limits and the column sums, and stating it would give the optimizer a
+# linearly dependent active constraint at a binding point. With eps = 0 the
+# user's limits are returned untouched.
+.mle_P_bound_box <- function(n, lo, up, k, eps){
+  if (!isTRUE(eps > 0)) return(list(lo = lo, up = up))
+  if (!is.null(lo) && length(lo) != n) return(list(lo = lo, up = up))   # malformed: let slsqp report it
+  if (is.null(lo)) lo <- rep(-Inf, n)
+  Pidx <- (n - k*k + 1L):n
+  lo[Pidx] <- pmax(lo[Pidx], eps)
+  list(lo = lo, up = up)
+}
+
+# Transition entries after an MLE fit with a bound eps. The optimizer meets its
+# limits only to a tolerance, so an entry at the bound can come back slightly
+# above or below it. Entries within 'tol' of eps (or below it) are set exactly
+# to eps, and the largest remaining entry of the column takes up the difference
+# so that the column still sums to 1. The fit is then recognized as being at
+# the bound (see .P_bound_binding()), which the standard errors rely on.
+# 'Pvec' is vec(P) (k*k entries, column-major).
+.mle_snap_P_bound <- function(Pvec, k, eps, tol = 1e-6){
+  Pm <- matrix(Pvec, k, k)
+  for (j in seq_len(k)){
+    pj <- Pm[, j]
+    at <- pj <= eps + tol
+    if (!any(at) || all(at)) next
+    pj[at] <- eps
+    big <- which(!at)[which.max(pj[!at])]
+    pj[big] <- 1 - sum(pj[-big])
+    if (pj[big] >= eps) Pm[, j] <- pj
+  }
+  as.vector(Pm)
+}
+
 #' @title Hidden Markov model maximum likelihood estimation
 #'
 #' @description This function computes estimate a Hidden Markov model using MLE.
@@ -1447,13 +1483,18 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   loglike_wrapper <- function(theta) logLike_HMmdl_min(theta, mdl_in, k)
   # project starting values into the user box (no-op when bounds are NULL)
-  theta_0 <- .mle_project_start(theta_0, optim_options$mle_theta_low, optim_options$mle_theta_upp, k)
+  # transition-probability bound (control transition_constraint): lower limits
+  # on the transition entries, combined with any user-supplied box; with no
+  # bound the user's limits are passed on unchanged
+  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
+  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
+  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
   # use nloptr optimization to minimize (maximize) likelihood
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
-                       lower = optim_options$mle_theta_low,
-                       upper = optim_options$mle_theta_upp,
+                       lower = bx$lo,
+                       upper = bx$up,
                        hin = loglik_const_ineq_HMmdl,
                        heq = loglik_const_eq_HMmdl,
                        nl.info = FALSE,
@@ -1488,6 +1529,9 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     cs <- colSums(Pm); cs[cs <= 0] <- 1
     par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
   }
+  # with a transition bound, entries the optimizer left at the bound (to its
+  # tolerance) are set exactly to it
+  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
   output <- tryCatch(ExpectationM_HMmdl(par_use, mdl_in, k), error=function(e) NULL)
   if (is.null(output)) return(NULL)
   output$iterations <- res$iter
@@ -1589,13 +1633,18 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     }
   }
   # project starting values into the user box (no-op when bounds are NULL)
-  theta_0 <- .mle_project_start(theta_0, optim_options$mle_theta_low, optim_options$mle_theta_upp, k)
+  # transition-probability bound (control transition_constraint): lower limits
+  # on the transition entries, combined with any user-supplied box; with no
+  # bound the user's limits are passed on unchanged
+  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
+  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
+  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
   # use nloptr optimization to minimize (maximize) likelihood
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
-                       lower = optim_options$mle_theta_low,
-                       upper = optim_options$mle_theta_upp,
+                       lower = bx$lo,
+                       upper = bx$up,
                        hin = loglik_const_ineq_MSARmdl,
                        heq = loglik_const_eq_MSARmdl,
                        nl.info = FALSE,
@@ -1630,6 +1679,9 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     cs <- colSums(Pm); cs[cs <= 0] <- 1
     par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
   }
+  # with a transition bound, entries the optimizer left at the bound (to its
+  # tolerance) are set exactly to it
+  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
   # With a stationarity margin, slsqp satisfies the root constraint only to
   # its tolerance, so a binding fit can sit a few 1e-9 outside the margin;
   # project the autoregressive block onto it (exact clip at p = 1, root
@@ -1762,13 +1814,18 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     }
   }
   # project starting values into the user box (no-op when bounds are NULL)
-  theta_0 <- .mle_project_start(theta_0, optim_options$mle_theta_low, optim_options$mle_theta_upp, k)
+  # transition-probability bound (control transition_constraint): lower limits
+  # on the transition entries, combined with any user-supplied box; with no
+  # bound the user's limits are passed on unchanged
+  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
+  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
+  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
   # use nloptr optimization to minimize (maximize) likelihood
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
-                       lower = optim_options$mle_theta_low,
-                       upper = optim_options$mle_theta_upp,
+                       lower = bx$lo,
+                       upper = bx$up,
                        hin = loglik_const_ineq_MSVARmdl,
                        heq = loglik_const_eq_MSVARmdl,
                        nl.info = FALSE,
@@ -1803,6 +1860,9 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     cs <- colSums(Pm); cs[cs <= 0] <- 1
     par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
   }
+  # with a transition bound, entries the optimizer left at the bound (to its
+  # tolerance) are set exactly to it
+  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
   if (length(mdl_in$betaZ)>0){
     output <- tryCatch(ExpectationM_MSVARXmdl(par_use, mdl_in, k), error=function(e) NULL)
   }else{
@@ -2168,8 +2228,91 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   mdl_h1_control
 }
 
+# A transition bound must be a single non-negative number (0 means no bound).
+.check_transition_bound <- function(value, name, fn_name){
+  if (!(is.numeric(value) && length(value) == 1L && is.finite(value) && value >= 0)){
+    stop(fn_name, ": '", name, "' must be a single non-negative number (0 for no bound).", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# The transition-probability bound of a Markov switching fit can be given as
+# 'transition_constraint' or under its earlier name 'em_transition_constraint'.
+# 'stated' are the names the caller supplied (not the defaults). The value used
+# is the one supplied; if both are supplied they must agree. It is written under
+# BOTH names, because a fitted model stores its complete control and the test
+# functions refit from that stored control for every simulated sample: the
+# refit must see one value, not a value and a default.
+.resolve_transition_constraint <- function(con, stated, fn_name, k){
+  has_new <- "transition_constraint" %in% stated
+  has_old <- "em_transition_constraint" %in% stated
+  eff <- function(v) if (is.numeric(v) && length(v) == 1L && isTRUE(v > 0)) as.numeric(v) else 0
+  if (has_new) .check_transition_bound(con[["transition_constraint"]], "transition_constraint", fn_name)
+  if (has_old) .check_transition_bound(con[["em_transition_constraint"]], "em_transition_constraint", fn_name)
+  if (has_new && has_old && !isTRUE(all.equal(eff(con[["transition_constraint"]]), eff(con[["em_transition_constraint"]])))){
+    stop(fn_name, ": 'transition_constraint' (", format(con[["transition_constraint"]]),
+         ") and 'em_transition_constraint' (", format(con[["em_transition_constraint"]]),
+         ") are two names for the same bound and were given different values; supply one of them ",
+         "(the control stored in a fitted model holds both names: when reusing it, change both or remove one).", call. = FALSE)
+  }
+  val <- if (has_new) con[["transition_constraint"]] else if (has_old) con[["em_transition_constraint"]] else 0
+  if (eff(val) >= 1/k){
+    stop(fn_name, ": a transition bound of ", format(val), " cannot be met with k = ", k,
+         " regimes: every entry of a column would be at least ", format(val),
+         " and the ", k, " entries must sum to 1, so the bound must be less than 1/k = ",
+         format(1/k, digits = 4), ". (The bound is set by 'transition_constraint' in the model control, ",
+         "or by 'transition_constraint_h0' / 'transition_constraint_h1' in a test's control.)", call. = FALSE)
+  }
+  con[["transition_constraint"]] <- val
+  con[["em_transition_constraint"]] <- val
+  con
+}
+
+# Test-level transition bounds: written into a model control that states no
+# bound of its own (a bound in the model control wins). 'k' is the number of
+# regimes of that model; a one-regime model has no transition matrix, so
+# nothing is written. Called on the user's control lists, before any fit.
+.apply_test_transition_constraint <- function(mdl_control, value, k, name, fn_name){
+  .check_transition_bound(value, name, fn_name)
+  if (isTRUE(k > 1) && isTRUE(value >= 1/k)){
+    stop(fn_name, ": '", name, " = ", format(value), "' cannot be met by a model with ", k,
+         " regimes: every entry of a column of its transition matrix would be at least ", format(value),
+         " and the ", k, " entries must sum to 1, so the bound must be less than 1/k = ",
+         format(1/k, digits = 4), ".", call. = FALSE)
+  }
+  if (!isTRUE(k > 1)) return(mdl_control)
+  if (!isTRUE(value > 0)) return(mdl_control)
+  if (any(c("transition_constraint", "em_transition_constraint") %in% names(mdl_control))) return(mdl_control)
+  mdl_control[["transition_constraint"]] <- as.numeric(value)
+  mdl_control
+}
+
+# The variance floor of the null carries over to an alternative whose control
+# does not state one, so both fits obey the same floor (the null model is then
+# nested in the alternative). Applies to the floor of each estimation method
+# (em_variance_constraint, mle_variance_constraint). Only for a null with
+# k0 > 1 regimes: a one-regime null does not use the floor. A warning is given
+# only when this changes the alternative's floor from its default.
+.inherit_variance_floor <- function(mdl_h1_control, mdl_h0_control, k0, default = 0.01){
+  if (!isTRUE(k0 > 1)) return(mdl_h1_control)
+  for (nm in c("em_variance_constraint", "mle_variance_constraint")){
+    if (nm %in% names(mdl_h1_control)) next
+    if (!(nm %in% names(mdl_h0_control))) next
+    c0 <- mdl_h0_control[[nm]]
+    if (!(is.numeric(c0) && length(c0) == 1L && is.finite(c0))) next
+    mdl_h1_control[[nm]] <- c0
+    if (!isTRUE(all.equal(as.numeric(c0), default))){
+      warning(sprintf(paste0("'%s = %s' was specified for the null and has been ",
+                             "applied to the alternative; set '%s' in ",
+                             "'mdl_h1_control' to fit the alternative differently."), nm, format(c0), nm),
+              call. = FALSE)
+    }
+  }
+  mdl_h1_control
+}
+
 # k x k logical matrix: TRUE where a fitted transition probability sits at the
-# em_transition_constraint bound (boundary estimate). NULL when the bound is off.
+# transition bound (boundary estimate). NULL when the bound is off.
 .P_bound_binding <- function(P, eps){
   if (!isTRUE(eps > 0) || is.null(P)) return(NULL)
   Pm <- as.matrix(P)

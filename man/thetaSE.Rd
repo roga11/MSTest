@@ -45,7 +45,7 @@ is \code{TRUE}). This applies to
   \item a regime variance at the variance floor (\code{em_variance_constraint});
     for several series the whole covariance matrix of that regime;
   \item a transition probability at the bound set by
-    \code{em_transition_constraint}, or within \code{1/n} of 0 or 1, where
+    \code{transition_constraint} (under EM or MLE), or within \code{1/n} of 0 or 1, where
     \code{n} is the number of observations used in estimation (fewer than one
     such transition is then expected in the sample, so the data cannot
     distinguish the estimate from the bound); a column of the transition matrix

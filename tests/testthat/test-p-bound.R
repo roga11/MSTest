@@ -115,18 +115,23 @@ test_that("init_theta P-block validation errors on malformed input, all paths", 
                    init_theta = th))))
 })
 
-test_that("validation: eps >= 1/k errors for EM and MLE; MLE fits have NULL flags", {
+test_that("validation: a bound of 1/k or more, or a negative bound, is an error; MLE fits impose the bound", {
   expect_error(MSARmdl(pb_y, p = 1, k = 2, control = list(em_transition_constraint = 0.5)),
                "less than 1/k")
   expect_error(MSARmdl(pb_y, p = 1, k = 2,
                        control = list(method = "MLE", em_transition_constraint = 0.5)),
                "less than 1/k")
+  expect_error(MSARmdl(pb_y, p = 1, k = 2, control = list(transition_constraint = -0.1)),
+               "non-negative")
   skip_on_cran()
   set.seed(7701)
   m <- suppressWarnings(MSARmdl(pb_y, p = 1, k = 2,
          control = list(getSE = FALSE, msmu = TRUE, msvar = FALSE, use_diff_init = 2,
                         method = "MLE", em_transition_constraint = 0.05)))
-  expect_null(m$P_constraint_binding)
+  # The bound is imposed under MLE as well: every entry is at or above it and
+  # the binding flags are reported, as for an EM fit.
+  expect_true(all(m$P >= 0.05))
+  expect_true(is.matrix(m$P_constraint_binding) && is.logical(m$P_constraint_binding))
 })
 
 test_that("k = 3: bound respected, diagonal cap honored, ascent under binding", {
