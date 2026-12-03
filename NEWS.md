@@ -1,3 +1,36 @@
+# MSTest 0.1.9.9017
+
+## New output flags
+
+* The Markov switching estimation functions (`HMmdl()`, `MSARmdl()`,
+  `MSARXmdl()`, `MSVARmdl()`, `MSVARXmdl()`) return `regime_empty`, a logical
+  vector with one entry per regime. An entry is `TRUE` when the fit assigns
+  essentially no observations to that regime (its smoothed probabilities sum to
+  less than `1e-6` times the number of observations). Such a fit can report
+  `converged = TRUE` although it uses fewer regimes than requested. The EM
+  algorithm does not update the variance or the transition probabilities of an
+  empty regime, so they are not estimates; in the autoregressive models with a
+  switching mean, the means of all regimes can also stay at their previous
+  values. A fit with an empty regime should be re-estimated with fewer regimes
+  or other starting values. Nothing else changes: this is a flag only.
+* In `MMCLRTest()`, `optim_diagnostics$type` is now `"early_stop"` whenever the
+  search ended because of `threshold_stop`: when the search was skipped (as
+  before), and also when it ran and stopped once a candidate reached the
+  threshold (previously the optimizer's name was reported in that case). In
+  both cases the reported p-value is a lower bound on the maximized p-value;
+  the decision not to reject at any level below `threshold_stop` is unaffected.
+  The optimizer used is in `control$type`, and `optim_diagnostics$feval` tells
+  whether a search ran (`mmc_optimout` is unchanged).
+
+## Tests
+
+* New tests pin that a negative likelihood-ratio statistic is set to 0 by the
+  same rule for the observed and the simulated samples in `LMCLRTest()`,
+  `MMCLRTest()` and the augmented tests, and cover numerical safeguards of the
+  EM algorithm that had no direct test (an observation at which every regime
+  density underflows, an exactly absorbing starting transition column, a regime
+  without weight), for the hidden Markov and the autoregressive models.
+
 # MSTest 0.1.9.9016
 
 ## Standard errors

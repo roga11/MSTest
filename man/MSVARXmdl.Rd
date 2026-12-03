@@ -71,6 +71,7 @@ List of class \code{MSVARXmdl} (\code{S3} object) with model attributes includin
   \item P: a \code{(k x k)} transition matrix.
   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+  \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates. When the mean switches, the means of all regimes are solved jointly, and with an empty regime that system cannot be solved: the means of every regime, including the regimes in use, can then stay at their previous values. A fit with an empty regime should therefore be re-estimated with fewer regimes or other starting values.
   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
   \item converged: Boolean. \code{TRUE} if the \code{conv} convergence criterion was met before \code{maxit} iterations, \code{FALSE} otherwise.

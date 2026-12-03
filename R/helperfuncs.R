@@ -941,6 +941,7 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
   out$pinf <- .canon_permute_field(mdl$pinf, perm, "rows")   # (k x 1) matrix on every real fit -- kept that way, not flattened
   out$St   <- mdl$St[, perm, drop = FALSE]
   if (!is.null(mdl$sigma_floor_binding)) out$sigma_floor_binding <- as.logical(mdl$sigma_floor_binding)[perm]
+  if (!is.null(mdl$regime_empty)) out$regime_empty <- as.logical(mdl$regime_empty)[perm]
   if (!is.null(mdl$P_constraint_binding)) out$P_constraint_binding <- mdl$P_constraint_binding[perm, perm, drop = FALSE]
   if (!is.null(mdl$se_fixed)) out$se_fixed <- as.logical(mdl$se_fixed)[theta_idx]
   if (!is.null(mdl$theta_se)){
@@ -2013,6 +2014,17 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 # ============================================================================== #
 # EM regime-variance floor helpers (constrained ML; see em_variance_constraint)
 # ============================================================================== #
+
+# Per-regime indicator of an empty regime: the smoothed probabilities of the
+# regime sum to less than 1e-6 n over the n observations, the weight below which
+# the EM algorithm no longer updates that regime's variance and transition
+# column (they keep their last values). The fit then has fewer regimes in use
+# than it reports.
+.regime_empty <- function(St){
+  if (is.null(St)) return(NULL)
+  St <- as.matrix(St)
+  as.vector(colSums(St) < 1e-6 * nrow(St))
+}
 
 # Per-regime indicator of whether the fitted variance (min eigenvalue for
 # covariance matrices) sits at the floor (within relative tolerance 1e-6).
