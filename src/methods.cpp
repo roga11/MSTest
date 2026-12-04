@@ -126,7 +126,26 @@ arma::vec limP(arma::mat P){
     arma::mat ep(1, nr+1, arma::fill::zeros);
     ep(0,nr) = 1.0;
     arma::mat Atmp = join_cols(arma::eye(nr,nr)-P,onevec);
-    arma::vec pinf = solve(trans(Atmp)*Atmp,trans(Atmp), arma::solve_opts::allow_ugly)*trans(ep);
+    // Least-squares solution of [I - P; 1'] x = [0; 1], computed on the system
+    // itself. Forming the normal equations instead squares the condition
+    // number, which loses the stationary distribution of a chain whose regimes
+    // are all close to absorbing.
+    // When the stationary distribution is not unique (several closed sets of
+    // regimes) the system is rank deficient; the minimum-norm least-squares
+    // solution is then returned (equal weights when each closed set is a
+    // single absorbing regime).
+    arma::vec pinf;
+    arma::vec rhs = trans(ep);
+    bool solved = arma::solve(pinf, Atmp, rhs, arma::solve_opts::no_approx);
+    if (!solved) {
+      arma::mat Ainv;
+      solved = arma::pinv(Ainv, Atmp);
+      if (solved) pinf = Ainv*rhs;
+    }
+    if (!solved || pinf.n_elem != (arma::uword) nr) {
+      pinf.set_size(nr);
+      pinf.fill(arma::datum::nan);
+    }
     // If solve returned non-finite (degenerate P), fall back to uniform
     if (!pinf.is_finite()) {
       pinf.fill(1.0 / nr);
@@ -144,6 +163,64 @@ arma::vec limP(arma::mat P){
   }else{
     stop("Input must be a square matrix");
   }
+}
+
+// ==============================================================================
+// Settings of a simulation, read from optional entries of the model list. The
+// testing functions set them; a model list without them is simulated with the
+// defaults described here.
+//
+// sim_init_regime: "first" starts the regime path in the first regime (used by
+//   the boundary procedures, where the first regime is the least persistent
+//   one). Otherwise the first regime is drawn from the stationary distribution
+//   of the transition matrix.
+// sim_Z_burnin: "first" holds the regressors at their first value during the
+//   burn-in. Otherwise the regressor term is zero during the burn-in (the
+//   regressors sit at the values they are centred at).
+// sim_Z_center: the values at which the regressors are centred (one per
+//   column). Otherwise their column means over the rows supplied.
+static bool sim_opt_is(const List& mdl, const char* name, const char* value){
+  if (!mdl.containsElementNamed(name)) return false;
+  Rcpp::RObject obj = mdl[name];
+  if (obj.isNULL() || !Rf_isString(obj) || Rf_length(obj) != 1) return false;
+  return Rcpp::as<std::string>(obj) == value;
+}
+static arma::mat sim_center_Z(const arma::mat& X, const List& mdl){
+  arma::rowvec Xbar = arma::mean(X, 0);
+  if (mdl.containsElementNamed("sim_Z_center")) {
+    Rcpp::RObject obj = mdl["sim_Z_center"];
+    if (!obj.isNULL()) {
+      arma::vec ctr = Rcpp::as<arma::vec>(obj);
+      if (ctr.n_elem != X.n_cols) stop("'sim_Z_center' must have one value per regressor.");
+      Xbar = trans(ctr);
+    }
+  }
+  arma::mat ones(X.n_rows, 1, arma::fill::ones);
+  return X - ones*Xbar;
+}
+// Regime drawn from the probability vector 'prob' with the uniform 'u'
+// (inverse CDF in regime order).
+static int sim_draw_regime(const arma::vec& prob, double u){
+  int k = prob.n_elem;
+  int new_state = 0;
+  double cum_p = prob(0);
+  while (u > cum_p && new_state < k - 1) { new_state++; cum_p += prob(new_state); }
+  return new_state;
+}
+// Regimes of the first p positions of an autoregressive switching simulation.
+// Stationary start: position 0 is drawn from pinf and positions 1..p-1 follow
+// the chain, so the p regimes have their joint stationary distribution. Each
+// position uses its own uniform (the pre-drawn one when supplied).
+static arma::ivec sim_init_regimes(int p, const arma::mat& P, const arma::vec& pinf, bool first_regime,
+                                   bool use_predrawn, const arma::vec& state_rand_vec){
+  arma::ivec s(p, arma::fill::zeros);
+  if (first_regime) return s;
+  for (int j = 0; j < p; j++){
+    double u = use_predrawn ? state_rand_vec(j) : arma::randu<double>();
+    if (j == 0) s(j) = sim_draw_regime(pinf, u);
+    else        s(j) = sim_draw_regime(arma::vec(P.col(s(j-1))), u);
+  }
+  return s;
 }
 
 // ==============================================================================
@@ -1130,9 +1207,8 @@ List simuARX_cpp(List mdl_h0, int burnin = 100){
   double sigma    = mdl_h0["sigma"];
   int p           = phi.n_elem; 
   arma::mat X     = mdl_h0["Z"];
-  arma::rowvec Xbar  = arma::mean(X,0);
-  arma::mat repv(Tsize,1,arma::fill::ones); 
-  arma::mat Xdm   = X - repv*Xbar;
+  arma::mat Xdm   = sim_center_Z(X, mdl_h0);
+  bool Z_first    = sim_opt_is(mdl_h0, "sim_Z_burnin", "first");
   arma::mat beta0 = mdl_h0["betaZ"];
   arma::mat eps;
   if(mdl_h0.containsElementNamed("eps")){
@@ -1148,11 +1224,23 @@ List simuARX_cpp(List mdl_h0, int burnin = 100){
   arma::vec eps_corr = eps*stdev;
   // simulate process
   Y.subvec(0, p-1) = mu + eps_corr.subvec(0, p-1);
+  // a first value that is already part of the sample (no burn-in before it)
+  // carries the regressor term of its own date; one that lies in the burn-in
+  // carries the term of the first date when the regressors are held there
+  for (int xp = 0; xp<p; xp++){
+    if (xp>=burnin){
+      Y(xp) = Y(xp) + arma::as_scalar(Xdm.row(xp-burnin)*beta0);
+    }else if (Z_first){
+      Y(xp) = Y(xp) + arma::as_scalar(Xdm.row(0)*beta0);
+    }
+  }
   for (int xt = p; xt<(Tsize+burnin); xt++){
     arma::vec ytmp = flipud(Y.subvec((xt-p),(xt-1)));
     Y(xt) = arma::as_scalar(intercept + trans(ytmp)*phi + eps_corr(xt));
     if (xt>=burnin){
       Y(xt) = Y(xt) + arma::as_scalar(Xdm.row(xt-burnin)*beta0);
+    }else if (Z_first){
+      Y(xt) = Y(xt) + arma::as_scalar(Xdm.row(0)*beta0);
     }
   }
   // ----- Output
@@ -1231,12 +1319,18 @@ List simuMSAR_cpp(List mdl_h0, int burnin = 100){
     arma::vec eps_corr = eps*stdev_k;
     epsLs[xk] = eps_corr;
   }
-  // initialize assuming series begins in state 1 (use burnin to reduce dependence on this assumption)
-  int state = 0;
-  mu_t.rows(0,p-1) = repar*mu.row(state);
-  stdev_t.rows(0,p-1) = repar*stdev.row(state);
-  arma::vec eps_corr_k = epsLs[state];
-  Y.rows(0,p-1) = mu_t.rows(0,p-1) + eps_corr_k.rows(0,p-1);
+  // regimes of the first p positions (see sim_init_regimes()); the first p
+  // values are the regime mean plus the regime's error
+  arma::ivec s_init = sim_init_regimes(p, P, pinf, sim_opt_is(mdl_h0, "sim_init_regime", "first"),
+                                       use_predrawn_states, state_rand_vec);
+  for (int xp = 0; xp<p; xp++){
+    arma::vec eps_corr_p = epsLs[s_init(xp)];
+    mu_t(xp)         = mu(s_init(xp));
+    stdev_t(xp)      = stdev(s_init(xp));
+    state_series(xp) = s_init(xp);
+    Y(xp)            = mu_t(xp) + eps_corr_p(xp);
+  }
+  int state = s_init(p-1);
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
@@ -1307,9 +1401,8 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
   int k            = mdl_h0["k"];
   int p            = phi.n_elem; 
   arma::mat X      = mdl_h0["Z"];
-  arma::rowvec Xbar  = arma::mean(X,0);
-  arma::mat repmu(Tsize, 1, arma::fill::ones);
-  arma::mat Xdm    = X - (repmu*Xbar);
+  arma::mat Xdm    = sim_center_Z(X, mdl_h0);
+  bool Z_first     = sim_opt_is(mdl_h0, "sim_Z_burnin", "first");
   arma::mat beta0  = mdl_h0["betaZ"];
   arma::vec stdev  = sqrt(sigma);
   arma::vec pinf   = limP(P);
@@ -1345,12 +1438,26 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
     arma::vec eps_corr = eps*stdev_k;
     epsLs[xk]          = eps_corr;
   }
-  // initialize assuming series begins in state 1 (use burnin to reduce dependence on this assumption)
-  int state            = 0;
-  mu_t.rows(0,p-1)     = repar*mu.row(state);
-  stdev_t.rows(0,p-1)  = repar*stdev.row(state);
-  arma::vec eps_corr_k = epsLs[state];
-  Y.rows(0,p-1)        = mu_t.rows(0,p-1) + eps_corr_k.rows(0,p-1);
+  // regimes of the first p positions (see sim_init_regimes()); the first p
+  // values are the regime mean plus the regime's error
+  arma::ivec s_init = sim_init_regimes(p, P, pinf, sim_opt_is(mdl_h0, "sim_init_regime", "first"),
+                                       use_predrawn_states, state_rand_vec);
+  for (int xp = 0; xp<p; xp++){
+    arma::vec eps_corr_p = epsLs[s_init(xp)];
+    mu_t(xp)         = mu(s_init(xp));
+    stdev_t(xp)      = stdev(s_init(xp));
+    state_series(xp) = s_init(xp);
+    Y(xp)            = mu_t(xp) + eps_corr_p(xp);
+    // a first value that is already part of the sample carries the regressor
+    // term of its own date; one that lies in the burn-in carries the term of
+    // the first date when the regressors are held there
+    if (xp>=burnin){
+      Y(xp) = Y(xp) + arma::as_scalar(Xdm.row(xp-burnin)*beta0);
+    }else if (Z_first){
+      Y(xp) = Y(xp) + arma::as_scalar(Xdm.row(0)*beta0);
+    }
+  }
+  int state = s_init(p-1);
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
@@ -1369,6 +1476,8 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
     Y(xt)    = arma::as_scalar(mu(state) + (trans(ytmp-mu_lag))*phi + resid(xt));
     if (xt>=burnin){
       Y(xt)  = Y(xt) + arma::as_scalar(Xdm.row(xt-burnin)*beta0);
+    }else if (Z_first){
+      Y(xt)  = Y(xt) + arma::as_scalar(Xdm.row(0)*beta0);
     }
     mu_t(xt)     = mu(state);
     stdev_t(xt)  = stdev(state);
@@ -1492,9 +1601,8 @@ List simuVARX_cpp(List mdl_h0, int burnin = 100){
   int p             = mdl_h0["p"];
   int q             = mdl_h0["q"];
   arma::mat X       = mdl_h0["Z"];
-  arma::rowvec Xbar = arma::mean(X,0);
-  arma::mat repmu(Tsize, 1, arma::fill::ones);
-  arma::mat Xdm     = X - (repmu*Xbar);
+  arma::mat Xdm     = sim_center_Z(X, mdl_h0);
+  bool Z_first      = sim_opt_is(mdl_h0, "sim_Z_burnin", "first");
   arma::mat beta0   = mdl_h0["betaZ"];
   arma::mat eps;
   if(mdl_h0.containsElementNamed("eps") ){
@@ -1519,11 +1627,23 @@ List simuVARX_cpp(List mdl_h0, int burnin = 100){
   // simulate process
   arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
   Y.rows(0,p-1) = repmu_p*trans(nu) + eps_corr.rows(0,p-1);
+  // a first value that is already part of the sample (no burn-in before it)
+  // carries the regressor term of its own date; one that lies in the burn-in
+  // carries the term of the first date when the regressors are held there
+  for (int xp = 0; xp<p; xp++){
+    if (xp>=burnin){
+      Y.row(xp) = Y.row(xp) + Xdm.row(xp-burnin)*beta0;
+    }else if (Z_first){
+      Y.row(xp) = Y.row(xp) + Xdm.row(0)*beta0;
+    }
+  }
   for (int xt = p; xt<(Tsize+burnin); xt++){
     arma::mat Ytmp = flipud(Y.rows((xt-p),(xt-1)));
     Y.row(xt) = trans(nu) + trans(vectorise(trans(Ytmp)))*trans(phimat) + eps_corr.row(xt);
     if (xt>=burnin){
       Y.row(xt) = Y.row(xt) + Xdm.row(xt-burnin)*beta0;
+    }else if (Z_first){
+      Y.row(xt) = Y.row(xt) + Xdm.row(0)*beta0;
     }
   }
   // ----- Output
@@ -1612,14 +1732,18 @@ List simuMSVAR_cpp(List mdl_h0, int burnin = 100){
     arma::mat eps_corr = trans(C*trans(eps));
     epsLs[xk] = eps_corr;
   }
-  // initialize assuming series begins in state 1 (use burnin to reduce dependence on this assumption)
-  int state = 0;
-  mu_t.rows(0,p-1) = repar*mu.row(state);
-  arma::mat eps_corr_k = epsLs[state];
-  Y.rows(0,p-1) = mu_t.rows(0,p-1) + eps_corr_k.rows(0,p-1);
+  // regimes of the first p positions (see sim_init_regimes()); the first p
+  // values are the regime mean plus the regime's error
+  arma::ivec s_init = sim_init_regimes(p, P, pinf, sim_opt_is(mdl_h0, "sim_init_regime", "first"),
+                                       use_predrawn_states, state_rand_vec);
   for (int xp = 0; xp<p; xp++){
-    sigma_t[xp] = cov_matLs[state];
+    arma::mat eps_corr_p = epsLs[s_init(xp)];
+    mu_t.row(xp)     = mu.row(s_init(xp));
+    state_series(xp) = s_init(xp);
+    Y.row(xp)        = mu_t.row(xp) + eps_corr_p.row(xp);
+    sigma_t[xp]      = cov_matLs[s_init(xp)];
   }
+  int state = s_init(p-1);
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
@@ -1698,9 +1822,8 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
    int k              = mdl_h0["k"];
    int q              = mdl_h0["q"];
    arma::mat X        = mdl_h0["Z"];
-   arma::rowvec Xbar  = arma::mean(X,0);
-   arma::mat repmu(Tsize, 1, arma::fill::ones);
-   arma::mat Xdm      = X - (repmu*Xbar);
+   arma::mat Xdm      = sim_center_Z(X, mdl_h0);
+   bool Z_first       = sim_opt_is(mdl_h0, "sim_Z_burnin", "first");
    arma::mat beta0    = mdl_h0["betaZ"];
    arma::mat eps;
    if(mdl_h0.containsElementNamed("eps") ){
@@ -1741,14 +1864,26 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
      arma::mat eps_corr = trans(C*trans(eps));
      epsLs[xk] = eps_corr;
    }
-   // initialize assuming series begins in state 1 (use burnin to reduce dependence on this assumption)
-   int state = 0;
-   mu_t.rows(0,p-1) = repar*mu.row(state);
-   arma::mat eps_corr_k = epsLs[state];
-   Y.rows(0,p-1) = mu_t.rows(0,p-1) + eps_corr_k.rows(0,p-1);
+   // regimes of the first p positions (see sim_init_regimes()); the first p
+   // values are the regime mean plus the regime's error
+   arma::ivec s_init = sim_init_regimes(p, P, pinf, sim_opt_is(mdl_h0, "sim_init_regime", "first"),
+                                        use_predrawn_states, state_rand_vec);
    for (int xp = 0; xp<p; xp++){
-     sigma_t[xp] = cov_matLs[state];
+     arma::mat eps_corr_p = epsLs[s_init(xp)];
+     mu_t.row(xp)     = mu.row(s_init(xp));
+     state_series(xp) = s_init(xp);
+     Y.row(xp)        = mu_t.row(xp) + eps_corr_p.row(xp);
+     // a first value that is already part of the sample carries the regressor
+     // term of its own date; one that lies in the burn-in carries the term of
+     // the first date when the regressors are held there
+     if (xp>=burnin){
+       Y.row(xp) = Y.row(xp) + Xdm.row(xp-burnin)*beta0;
+     }else if (Z_first){
+       Y.row(xp) = Y.row(xp) + Xdm.row(0)*beta0;
+     }
+     sigma_t[xp]      = cov_matLs[s_init(xp)];
    }
+   int state = s_init(p-1);
    // simulate process
    for (int xt = p; xt<(Tsize+burnin); xt++){
      // Get new state
@@ -1766,6 +1901,8 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
      Y.row(xt) = mu.row(state) + trans(vectorise(trans(Ytmp-mu_lag)))*trans(phimat) + resid.row(xt);
      if (xt>=burnin){
        Y.row(xt) = Y.row(xt) + Xdm.row(xt-burnin)*beta0;
+     }else if (Z_first){
+       Y.row(xt) = Y.row(xt) + Xdm.row(0)*beta0;
      }
      mu_t.row(xt) = mu.row(state);
      sigma_t[xt] = cov_matLs[state];
@@ -1838,9 +1975,7 @@ List simuNorm_cpp(List mdl_h0, int burnin = 0, bool exog = false){
   arma::mat Y_out = Y.submat(burnin,0,Tsize+burnin-1,q-1);
   if (exog==TRUE){
     arma::mat ZZ      = mdl_h0["Z"];
-    arma::rowvec zbar  = arma::mean(ZZ,0);
-    arma::mat repmu(Tsize, 1, arma::fill::ones);
-    arma::mat Zdm = ZZ - (repmu*zbar);
+    arma::mat Zdm = sim_center_Z(ZZ, mdl_h0);
     arma::mat beta0   = mdl_h0["betaZ"];
     Y_out = Y_out + Zdm*beta0; 
   }
@@ -1893,9 +2028,7 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
   if (exog==TRUE){
     arma::mat ZZ  = as<arma::mat>(mdl_h0["Z"]);
     beta0         = as<arma::mat>(mdl_h0["betaZ"]);
-    arma::rowvec zbar  = arma::mean(ZZ,0);
-    arma::mat repmu(Tsize, 1, arma::fill::ones);
-    Zdm = ZZ - (repmu*zbar);
+    Zdm = sim_center_Z(ZZ, mdl_h0);
   }
   arma::mat eps;
   if(mdl_h0.containsElementNamed("eps") ){
@@ -1930,7 +2063,10 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
     arma::mat eps_corr = trans(C*trans(eps));
     epsLs[xk] = eps_corr;
   }
-  // initialize assuming series begins in state 1 (use burnin to reduce dependence on this assumption)
+  // The regime of position 0 is drawn from the stationary distribution; with
+  // sim_init_regime = "first" it is drawn as a transition out of the first
+  // regime.
+  bool first_regime = sim_opt_is(mdl_h0, "sim_init_regime", "first");
   int state = 0;
   // simulate process
   for (int xt = 0; xt<(Tsize+burnin); xt++){
@@ -1938,8 +2074,12 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
     // Inverse CDF state selection (faster than find())
     double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
     int new_state = 0;
-    double cum_p = P(0, state);
-    while (u_state > cum_p && new_state < k - 1) { new_state++; cum_p += P(new_state, state); }
+    if ((xt == 0) && !first_regime){
+      new_state = sim_draw_regime(pinf, u_state);
+    }else{
+      double cum_p = P(0, state);
+      while (u_state > cum_p && new_state < k - 1) { new_state++; cum_p += P(new_state, state); }
+    }
     state = new_state;
     state_series(xt) = state;
     arma::mat eps_corr_k = epsLs[state];

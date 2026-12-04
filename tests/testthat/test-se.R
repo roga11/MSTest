@@ -288,7 +288,7 @@ test_that("autoregressive coefficients at the stationarity margin are held fixed
 
 test_that("transition probabilities at a user bound are held fixed", {
   skip_on_cran()
-  set.seed(9)
+  set.seed(10)   # a sample in which the bound binds
   y <- simuMSAR(list(n = 200, mu = c(-1, 1), sigma = c(1, 1), phi = 0.5, k = 2,
                      P = matrix(c(.97, .03, .03, .97), 2)))$y
   set.seed(19)
@@ -349,7 +349,7 @@ test_that("the likelihood rising away from a bound is reported", {
 
 test_that("relabeling a three-regime fit by a cycle keeps the stored Hessian exact", {
   skip_on_cran()
-  set.seed(2)
+  set.seed(5)    # a sample whose fit has a parameter at a bound and regimes in a cyclic order
   P3 <- matrix(c(.8, .1, .1, .1, .8, .1, .1, .1, .8), 3)
   y <- simuMSAR(list(n = 300, mu = c(-2, 0, 2), sigma = c(1, 1, 1), phi = 0.3, k = 3, P = P3))$y
   set.seed(102)

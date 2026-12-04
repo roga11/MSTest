@@ -32,7 +32,7 @@ List simuMdl(List mdl_h0, int p, int q, int k, int burnin, bool exog){
   Rcpp::Function HMmdl = mstest["HMmdl"];
   List simu_mdl;
   if ((k==1) & (p==0)){
-    simu_mdl = simuNorm_cpp(mdl_h0, burnin);
+    simu_mdl = simuNorm_cpp(mdl_h0, burnin, exog);
   }else if ((k>1) & (p==0)){
     // Hidden Markov model
     simu_mdl = simuHMM_cpp(mdl_h0, burnin, exog);

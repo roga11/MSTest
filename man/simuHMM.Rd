@@ -28,6 +28,10 @@ List with simulated series and its DGP parameters.
 \description{
 This function simulates a Hidden Markov Model process.
 }
+\details{
+The regime of the first simulated date is drawn from the stationary distribution of the transition
+  matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
+}
 \examples{
 set.seed(1234)
 

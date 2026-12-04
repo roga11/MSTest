@@ -15,12 +15,25 @@ MMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{k1}{Number of regimes under alternative hypothesis. Must be greater than \code{k0}.}
 
-\item{Z}{Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix where T is the number of time observations and q is the number of exogenous variables.}
+\item{Z}{Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix with one row per observation of \code{Y}, where T is the number of time observations and qz is the number of exogenous variables.}
 
 \item{control}{List with test procedure options including: 
 \itemize{
   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
-  \item burnin: Number of simulated observations to remove from beginning. Default is \code{100}.
+  \item burnin: Number of extra observations generated before each simulated sample and then discarded, so that
+    the simulated series does not depend on its starting values. Default is \code{100}.
+  \item Z_burnin: String, \code{"mean"} (default) or \code{"first"}: where the regressors \code{Z} sit during the
+    burn-in of each simulated sample. With \code{"mean"} they sit at their mean over the dates used in the fit
+    (the regressor term is zero during the burn-in), which suits a general stationary regressor. With
+    \code{"first"} they are held at their value on the first date of the sample (the first row of \code{Z}),
+    which suits step dummies and other regressors that are constant at the start of the sample: given a burn-in
+    long enough for the series to settle, the simulated series is at its level for that value when the sample
+    starts. For a regressor that varies from date to date, \code{"first"} treats its first value as
+    permanent before the sample, which can start every simulated sample away from its typical level. The
+    setting applies to all columns of \code{Z}; with regressors of both kinds, \code{"mean"} is the safer
+    choice. It affects only how the simulated samples start, and has no effect without regressors, when
+    \code{p = 0}, or when \code{burnin = 0}. When samples are simulated at parameter values with autoregressive roots
+    at or above 1, \code{"first"} shifts their starting level by an amount that grows with the burn-in.
   \item converge_check: String of NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed (unless \code{silence = TRUE}).
   \item mc_seed: Integer seed for reproducible Monte Carlo simulations and fixed-error MMC (Dufour 2006, Prop. 4.2). When set, seeds the RNG before observed-data estimation, pre-draws innovations once and holds them fixed across all optimizer evaluations, ensuring full reproducibility (including the observed LRT statistic) and theoretical size control. Internal seeds (optimizer trajectory, worker streams, CRN scheme) are drawn from the \code{mc_seed} stream rather than derived by arithmetic, so consecutive \code{mc_seed} values across replications of an outer simulation study do not produce colliding RNG streams; for studies with more than about 10^4 replications, well-separated seeds are still recommended. Default is \code{NULL}, in which case internal seeds are drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure
@@ -42,9 +55,8 @@ MMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
     model first to see the order) and keep \code{P_low = 0} and \code{P_upp = 1} (their defaults). The
     transition matrix is searched through its free entries, one entry per column being determined by the column
     sum, so for \code{k0 >= 3} many candidates of such a wide box are not valid transition matrices and are
-    discarded, which uses up part of the search budget. A candidate with an absorbing regime is simulated
-    starting in the first regime, so the simulated series, and the p-value at that candidate, depend on which
-    regime comes first in the ordering of the fitted null model.
+    discarded, which uses up part of the search budget. At a candidate with an absorbing regime the
+    simulated paths start in that regime and stay in it (see the section on simulated samples).
   \item CI_union: Boolean determining if union of set determined by \code{eps} and confidence set should be used to define consistent set for search. Default is \code{TRUE}.
   \item lambda: Double determining penalty on nonlinear constraint. Default is \code{100}.
   \item stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -53,9 +65,37 @@ MMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
   \item P_low: Value with lower bound for transition probabilities when optimizing. Default is \code{0}.
   \item P_upp: Value with upper bound for transition probabilities when optimizing. Default is \code{1}.
   \item variance_constraint: Double used to determine the lower bound for variance in parameter set for search. Value should be between \code{0} and \code{1} as it is multiplied by consistent point estimates of variances. Default is \code{0.01} (i.e., \code{1\%} of consistent point estimates.
-  \item box_include: Optional numeric vector of length \code{length(mdl_h0$theta)} giving, per parameter, a value the search box must contain (\code{NA} entries are left untouched). Applied after the \code{eps}/\code{CI_union} construction, so it only ever widens the box, and only where the ordinary construction does not already reach the value. The widening is TWO-SIDED: the coordinate's interval becomes the convex hull of the ordinary interval and the requested value, \code{[min(lower, v), max(upper, v)]}, so the value is covered even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_constraint}, \code{P_low}/\code{P_upp},
+  \item box_include: Optional. Per parameter, a value or a range the search box must contain: either a numeric
+    vector of length \code{length(mdl_h0$theta)} (one value per parameter), or a matrix with two rows (lower end,
+    upper end of a range) and one column per parameter. \code{NA} entries (an \code{NA} column of the matrix)
+    leave a parameter untouched. The parameters are in the order of the parameter vector of the null model,
+    shown with its names by \code{names(mdl_h0$theta)} (fit the null model first, for example with
+    \code{\link{estimMdl}} or \code{ARXmdl}, to see it). For example, for a null with parameters \code{mu},
+    \code{phi_1}, \code{x_1}, \code{sig}, a range from -1 to 1 for the regressor coefficient \code{x_1} is
+    \code{b <- matrix(NA_real_, 2, 4); b[, 3] <- c(-1, 1)}. With \code{estim_union = TRUE} (the default) it is applied after the
+    \code{eps}/\code{CI_union} construction and only ever widens the box: the interval of the parameter becomes
+    the smallest interval containing both the ordinary interval and the value or range, so the value is covered
+    even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_constraint}, \code{P_low}/\code{P_upp},
     \code{phi_low}/\code{phi_upp}) keep their usual meaning; if one of them excludes a requested value the call errors (the controls are contradictory) rather than silently searching a box that misses the requested point. The main use is unit-root testing: with \code{stationary_constraint = FALSE} and \code{phi_upp} not binding below 1, setting the autoregressive coordinate(s) of \code{box_include} to the unit-root point guarantees the search set contains it in every sample, per Rodriguez-Rondon & Dufour (2026a); for \code{p > 1} pass the coefficients obtained by moving the long-run coefficient \code{sum(phi)} to 1 while holding the short-run (augmented Dickey-Fuller) coefficients fixed, as computed e.g. by \code{\link{aURfixLMCTest}}'s reported \code{theta_fix}. In this configuration keep the box tight above 1 (a small \code{eps}, e.g. \code{0.02}, or
     \code{phi_upp} slightly above 1, e.g. \code{1.02}): a box reaching far into the explosive region admits candidates whose simulated series overflow, so every one of their draws fails estimation and the candidate is only penalized after the full per-draw retry budget -- valid, but a large waste of computation per such candidate. Default is \code{NULL}.
+  \item estim_union: Logical, or a logical vector with one entry per parameter: whether the interval built
+    around the estimate (\code{eps}, \code{CI_union}) is part of the search box for that parameter. Default
+    \code{TRUE} for all parameters: the ordinary box, in which the estimate always lies. Where it is \code{FALSE}
+    and \code{box_include} gives a range for the parameter, the interval of that parameter is exactly that range:
+    \code{eps} and \code{CI_union} are not applied to it, and the estimate may lie outside (to combine the range
+    with the interval around the estimate, leave it \code{TRUE}). A single value in \code{box_include} in place
+    of a range fixes the parameter at that value. This is meant for a parameter whose estimate
+    does not become reliable as the sample grows, such as the coefficient of a dummy for a single date, when a
+    range can be fixed in advance. The p-value at the estimate (\code{pval_0}) is always computed as well, and
+    the reported p-value is never below it; the search starts at the point of the box nearest to the estimate.
+    For that parameter the finite-sample guarantee of the test then rests on its true value lying in the stated
+    range. A vector is given by position, in the order of \code{names(mdl_h0$theta)} (see
+    \code{box_include}). A single \code{FALSE} applies to every parameter for which \code{box_include} gives a
+    range. An entry that is \code{FALSE} for a parameter without a range has no effect, and a warning says so.
+    For transition probabilities, give a range for every entry of a column: the entries of a column sum to 1,
+    so a range for only some of them is searched together with the intervals around the estimates of the
+    others, and a warning is given. Not available with \code{box_boundary = "face"} (an error); with \code{box_boundary = "union"} the boundary ranges are
+    joined to the interval afterwards, so it can be wider than the stated range.
   \item box_boundary: Optional string enabling the boundary-setting search box for a null with \code{k0 >= 2} regimes, one of which may be absorbing. Requires \code{burnin = 0}: the boundary family simulates every candidate transient-start with no burn-in, and the regimes are relabeled canonically first via \code{\link{canonicalize_regimes}} so the absorbing regime is last. The family's initial condition is part of its definition: every candidate's chain is initialized in \strong{canonical state 1 of the fitted null} -- the least persistent transient regime at the fit -- and over the search box that initial state is inherited by index (candidates are never re-sorted, even where a candidate's persistence ordering differs from the fit's). With \code{k0 = 2} the transient regime is unique, so this pins the initial state with no choice made; with \code{k0 >= 3} it is a fixed-vertex
     family definition -- a maintained modeling statement about the data, on the same footing as transient-start itself -- and the procedure's finite-sample validity is conditional on it. At \code{p = 0} the chain is initialized in the transient regime at time 0 (the first observation's state is a draw from that state's transition distribution). Multivariate models are supported -- the transient block's ranges are built per series, and since a per-coordinate box cannot express positive definiteness, the search runs over the box intersected with the admissible parameter space (a candidate whose assembled regime covariance is not positive definite is excluded before simulation; see \code{pd_penalty_hits} in the output). Exogenous regressors are supported: their common coefficients belong to the clean block (identified by the whole sample, like the autoregressive
     coefficients), so they keep their ordinary range in \code{"union"} mode and are held at their estimates in \code{"face"} mode; \code{Z} must be fixed (deterministic) or strictly exogenous regressors -- dummy variables are deterministic and fully supported. One scope note for the clean-block ranges: the consistency argument behind them attaches per coefficient, to coefficients whose regressor's information grows with the sample; a coefficient identified only by a fixed observation window (e.g. a short-lived dummy) is instead covered through the maintained containment of its range, so widen that coordinate's range if it matters. \code{"union"} stretches the ordinary search box per coordinate: the transient (rough) block's ranges are widened to the moment-anchored ranges of \code{boundary_R}, and the absorbing regime's transition-matrix column is stretched so the
@@ -96,6 +136,9 @@ List of class \code{MMCLRTest} (\code{S3} object) with attributes including:
   \item mdl_h0: List with restricted model attributes.
   \item mdl_h1: List with unrestricted model attributes.
   \item mdl_h0_mmc: List describing the parameter value at which the maximized Monte Carlo p-value is attained (or, when \code{box_boundary = "face"}, the boundary projection): \code{theta} (the parameter value, also returned as \code{theta_h0}), \code{logLike} (the log-likelihood of the null model there) and \code{note}. This value is not an estimate, so no standard errors or fitted quantities are reported for it; the null estimate and its standard errors are in \code{mdl_h0}. To simulate from it, use \code{simuMdl(mdledit(mdl_h0, theta_h0, p, q, k0, exog), p, q, k0, burnin, exog)}, where \code{q} is the number of series, \code{exog} is \code{TRUE} when \code{Z} was supplied, and \code{burnin} is the burn-in length (\code{control$burnin}).
+    This gives a sample from the model at that parameter value with as many observations as the fit used (the
+    sample length minus \code{p}). The samples simulated inside the test are as long as the observed sample
+    (\code{sim_n}) and are not returned.
   \item mdl_h1_mmc: List with unrestricted model attributes (same as \code{mdl_h1}).
   \item LRT_0: Value of test statistic from observed data.
   \item pval: Maximized p-value of the Maximized Monte Carlo Likelihood Ratio Test.
@@ -105,6 +148,9 @@ List of class \code{MMCLRTest} (\code{S3} object) with attributes including:
   \item mmc_optimout: Optimization output object returned by the selected optimizer (\code{pso}, \code{GenSA}, or \code{GA}). For \code{k0 >= 2} the search itself runs over a reduced parameter vector (the transition matrix contributes only its free entries), and the optimizer's reported solution (\code{$par} for \code{pso}/\code{GenSA}, \code{@solution} for \code{GA}) is mapped back to the full \code{theta} coordinates used everywhere else in the return value; other diagnostic fields inside \code{mmc_optimout} (e.g. \code{pso}'s \code{trace.stats$x}, \code{GenSA}'s \code{trace.mat}) are left in the reduced search coordinates.
   \item pval_0: Monte Carlo p-value at the initial (estimated) nuisance parameter values \code{theta_0} -- the Local MC point of the search. Present for every estimate-centered search; the reported \code{pval} satisfies \code{pval >= pval_0} by construction (enforced directly, not merely relied on from the optimizer's own search). With \code{box_boundary = "face"} the fitted point lies outside the searched set, so this field is replaced by \code{pval_proj}: the evaluation at the unclamped boundary projection of the fitted parameters (reported as \code{theta_face_proj}), with \code{pval >= pval_proj} enforced the same way.
   \item theta_low, theta_upp: The realized search box (full parameter coordinates, named) after every widening and clamp -- stored so it can be verified from saved output whether the box contained a target value.
+  \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
+    the rule for the regime of its first date (\code{"stationary"}, or \code{"first"} with \code{box_boundary});
+    see the section on simulated samples.
   \item optim_diagnostics: List with \code{type} (the optimizer, or \code{"early_stop"} when the search ended
     because of \code{threshold_stop}: either it was skipped, since the p-value at the starting point already met
     the threshold, or it ran and stopped once a candidate met it; in both cases the reported \code{pval} is a
@@ -126,6 +172,29 @@ List of class \code{MMCLRTest} (\code{S3} object) with attributes including:
 This function performs the Maximized Monte Carlo likelihood ratio 
 test (MMC-LRT) proposed in Rodriguez-Rondon & Dufour (2026a).
 }
+\section{Simulated samples}{
+ Each simulated sample is generated entirely from the null model at the parameter
+  value considered; no observed value of the series enters it. It has as many observations as the observed
+  sample, and both models are fitted to it exactly as they are fitted to the observed sample (with \code{p}
+  lags, a fit uses the first \code{p} values of the sample it is given as lags). Regressors \code{Z} are held
+  at their observed values. For a null with \code{k0 > 1} regimes, the regime of the first simulated date is
+  drawn from the stationary distribution of the transition matrix (the long-run share of time spent in each
+  regime; see \code{\link{limP}}), so the regimes are in their long-run proportions from the first date. The
+  first \code{p} values of each series are simple starting values (a mean plus an error), and the first
+  \code{burnin} values are discarded. The observed series is thus treated as a stretch of a process that
+  started long before the first date. Use a
+  larger \code{burnin} when the autoregressive coefficients are close to a unit root, since the series then
+  takes longer to settle. At a parameter value with an absorbing regime (a regime that is never left) the
+  stationary distribution puts all its weight on that regime, so the simulated paths stay in it. If the
+  transition matrix has several absorbing regimes the stationary distribution is not unique, and the one
+  returned by \code{limP} is used (equal weights on the absorbing regimes when each is a single regime). With \code{box_boundary}, every path instead
+  starts in the first regime with no burn-in (for a model without lags, \code{p = 0}, the regime of the first
+  date is drawn as a transition out of the first regime); the regimes are ordered beforehand so that the first
+  one is the regime with the smallest probability of staying. The returned \code{sim_n} and \code{sim_start} record the
+  length of the simulated samples and the rule used for the first regime (\code{"stationary"} or
+  \code{"first"}); the rule is set by the procedure, not by the user.
+}
+
 \section{Numerical policy for the LR statistic}{
  For nested models the LR statistic is non-negative by
 construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
@@ -137,7 +206,7 @@ magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood 
 the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 the test conservative. The regime variances are bounded away from zero
-  during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
+  during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 }
 
 \examples{

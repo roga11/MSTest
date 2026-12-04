@@ -104,9 +104,14 @@ HLRTest <- function(Y, p, control = list()){
   # ---------- Perform Test
   out <- HLRparamSearch(gx, gp, gq, b, null, HLR_opt_ls)
   # ---------- Prepare output list
+  if (!any(is.finite(out$cs))){
+    stop("HLRTest: the statistic is not defined at any grid point. The grid must contain at least one point at which the second regime differs from the first (see 'mugrid_from', 'siggrid_from').")
+  }
   LR_stat <- max(out$cs)
   coef <- as.matrix(out$coefficients[which.max(out$cs),])
-  draws <- apply(t(out$draws[[which.max(out$cs)]]),2,sort)
+  # The simulated statistics are maxima over the whole grid, as the observed
+  # statistic is: the running maximum after the last grid point.
+  draws <- apply(t(out$draws[[length(out$draws)]]),2,sort)
   if (con$msvar == FALSE){
     signame_tmp_0 <-  "sig" 
     signame_tmp_1 <-  NULL
@@ -200,6 +205,21 @@ HLRparamSearch <- function(gx, gp, gq, b, null, HLR_opt_ls){
       for (xi in 1:nrow(gx)){
         j <- j+1  
         HLR_opt_ls_tmp$b1 <- as.matrix(gx[xi,]) #value for constant in regime 2
+        # A grid point at which every shift of the second regime is zero is
+        # the one-regime model itself: the standardized statistic is 0/0
+        # there. Such a point is not part of the alternative, so it enters
+        # neither the maximum nor the simulated draws.
+        if (all(HLR_opt_ls_tmp$b1 == 0)){
+          beta[1:(k+1),j] <- b
+          beta[(k+2+k1),j] <- HLR_opt_ls_tmp$p
+          if (qbound == FALSE){
+            beta[(k+3+k1),j] <- HLR_opt_ls_tmp$q
+          }
+          c[j] <- NA
+          cs[j] <- -Inf
+          drawsLs[[j]] <- draws
+          next
+        }
         # Optimization (optimal theta which contains constant in regime 1, ar coefs, and variance)
         #optlst <- stats::optim(bs, mclike, dmclike, HLR_opt_ls = HLR_opt_ls_tmp, method = 'BFGS')
         if (HLR_opt_ls$optim_method == "gp-optim"){
@@ -237,6 +257,14 @@ HLRparamSearch <- function(gx, gp, gq, b, null, HLR_opt_ls){
         diff <- null - clike(bnew, HLR_opt_ls_tmp)
         diff <- diff - mean(diff)
         se <- as.numeric(sqrt(crossprod(diff)))
+        # The statistic is not defined where the likelihood difference has no
+        # variation (or is not finite); the point is left out as above.
+        if (!is.finite(se) || se == 0){
+          c[j] <- NA
+          cs[j] <- -Inf
+          drawsLs[[j]] <- draws
+          next
+        }
         diff <- (diff/se)
         c[j] <- mnull - f
         cs[j] <- ((mnull-f)/se)

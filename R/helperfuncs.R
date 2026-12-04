@@ -2268,6 +2268,50 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   con
 }
 
+# The copy of the fitted null model that the testing functions hand to the
+# simulation routines. A fit with p lags uses n = T - p observations, and a
+# simulated sample is refitted in the same way, so the sample to simulate has
+# T = n + p observations (with the regressor rows of all T dates): the refit
+# then uses T - p observations, as the fit of the observed sample does.
+# Nothing in the simulation is conditioned on the observed series. The copy
+# also carries the simulation settings read by the simulation routines:
+#   sim_Z_center: the regressor means the fit is centred at (rows p+1..T);
+#   sim_Z_burnin: "first" when the regressors are held at their first value
+#                 during the burn-in ('Z_burnin = "first"');
+#   sim_init_regime: "first" for the boundary procedures, which start the
+#                 regime path in the first (least persistent) regime.
+# The copy is used for simulation only; likelihoods are evaluated on the
+# fitted model itself.
+.sim_null_model <- function(mdl_h0, Z, Z_burnin = "mean", first_regime = FALSE){
+  mdl_sim <- mdl_h0
+  p <- mdl_h0$p
+  mdl_sim$n <- mdl_h0$n + p
+  if (!is.null(Z)){
+    Zf <- as.matrix(Z)
+    mdl_sim$Z <- Zf
+    mdl_sim$sim_Z_center <- as.numeric(colMeans(Zf[(p + 1):nrow(Zf), , drop = FALSE]))
+    if (identical(Z_burnin, "first")) mdl_sim$sim_Z_burnin <- "first"
+  }
+  if (isTRUE(first_regime)) mdl_sim$sim_init_regime <- "first"
+  mdl_sim
+}
+
+# Checks shared by the testing functions on the inputs of the simulation.
+.check_sim_inputs <- function(Y, Z, Z_burnin, fn_name){
+  if (!(is.character(Z_burnin) && length(Z_burnin) == 1L && Z_burnin %in% c("mean", "first"))){
+    stop(fn_name, ": 'Z_burnin' must be \"mean\" or \"first\".", call. = FALSE)
+  }
+  if (!is.null(Z) && !(is.matrix(Z) && is.numeric(Z))){
+    stop(fn_name, ": the regressors Z must be a numeric matrix with one row per observation of Y and one column per regressor (use as.matrix() or cbind()).",
+         call. = FALSE)
+  }
+  if (!is.null(Z) && NROW(Z) != nrow(Y)){
+    stop(fn_name, ": the regressors Z must have one row per observation of Y (Z has ", NROW(Z),
+         " rows, Y has ", nrow(Y), ").", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 # Test-level transition bounds: written into a model control that states no
 # bound of its own (a bound in the model control wins). 'k' is the number of
 # regimes of that model; a one-regime model has no transition matrix, so

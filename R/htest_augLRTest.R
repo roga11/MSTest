@@ -34,6 +34,7 @@
 .aug_diff_control <- function(control){
   cd <- control
   cd$box_include <- NULL
+  cd$estim_union <- NULL
   cd$phi_low <- NULL
   cd$phi_upp <- NULL
   cd$box_boundary <- NULL
@@ -65,6 +66,7 @@
               boundary_R = NULL,
               transition_constraint_h0 = 0,
               transition_constraint_h1 = 0,
+              Z_burnin = "mean",
               mdl_h0_control = list(),
               mdl_h1_control = list(),
               use_diff_init_sim = NULL)
@@ -82,6 +84,7 @@
   if (k1 <= k0){
     stop(fn_name, ": k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
   }
+  .check_sim_inputs(Y, Z, con[["Z_burnin"]], fn_name)
   # ----- Transition bounds given at the level of the test: each is written into
   # the corresponding model control unless that control states a bound of its
   # own. The controls are then used for the observed fit and, unchanged, for
@@ -192,11 +195,12 @@
   }
   names(theta_fix) <- names(mdl_h0$theta)
   # ----- Simulation controls (mirrors LMCLRTest).
-  if (is.null(Z) == FALSE){
-    Zsim <- Z[(p + 1):nrow(Z), , drop = FALSE]
-  } else {
-    Zsim <- Z
-  }
+  # Simulated samples have as many observations as the observed one, and their
+  # fits receive the regressor rows of all dates (see .sim_null_model()). The
+  # boundary test starts every regime path in the first regime, the least
+  # persistent one after the relabeling above.
+  Zsim <- Z
+  mdl_sim_0 <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = (kind != "urfix"))
   mdl_h0_null_cont <- con$mdl_h0_control
   mdl_h1_null_cont <- con$mdl_h1_control
   if (is.null(con$use_diff_init_sim) == FALSE){
@@ -223,7 +227,7 @@
   # ----- Pre-draw innovations (always -- both components must share them).
   if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
   N_buffer <- ceiling(con$N * 1.5) + 10
-  Teps <- mdl_h0$n + con$burnin
+  Teps <- mdl_sim_0$n + con$burnin
   predrawn_eps <- lapply(seq_len(N_buffer), function(i) matrix(rnorm(Teps * q), Teps, q))
   predrawn_state_rand <- NULL
   if (k0 > 1){
@@ -252,14 +256,14 @@
                    predrawn_eps, predrawn_state_rand)
     }
   }
-  LRN_1 <- sim_one(mdl_h0)
+  LRN_1 <- sim_one(mdl_sim_0)
   LRN_1 <- LRN_1[is.finite(LRN_1)]
   if (length(LRN_1) == 0){
     stop(fn_name, ": the null distribution could not be simulated at the fitted parameter values; the p-value cannot be computed. Increase 'use_diff_init' or inspect the observed model fit.")
   }
   pval_lmc <- MCpval(LRT_0, LRN_1, "geq")
   if (!is.null(S_anchor)) assign(".Random.seed", S_anchor, envir = globalenv())
-  mdl_fix <- mdledit(mdl_h0, theta_fix, p, q, k0, !is.null(Z))
+  mdl_fix <- mdledit(mdl_sim_0, theta_fix, p, q, k0, !is.null(Z))
   LRN_2 <- sim_one(mdl_fix)
   LRN_2 <- LRN_2[is.finite(LRN_2)]
   if (length(LRN_2) == 0){
@@ -277,7 +281,9 @@
   out <- list(mdl_h0 = mdl_h0, mdl_h1 = mdl_h1, LRT_0 = LRT_0,
               pval_lmc = pval_lmc, pval_fix = pval_fix, pval = pval,
               LRN = LRN_1, LRN_fix = LRN_2, LRN_cv = LRN_cv, LRN_fix_cv = LRN_fix_cv,
-              theta_fix = theta_fix, control = con)
+              theta_fix = theta_fix,
+              sim_n = mdl_sim_0$n, sim_start = if (kind == "urfix") "stationary" else "first",
+              control = con)
   class(out) <- if (kind == "urfix") "aURfixLMCTest" else "aBfixLMCTest"
   out
 }
@@ -326,7 +332,7 @@
 #' @param Z Optional (\code{T x qz}) matrix of fixed (deterministic) or strictly exogenous regressors, or \code{NULL}. Dummy variables are deterministic, hence fixed regressors, and are fully supported. The regressors' common coefficients never switch and are identified by the whole sample, so both components treat them like the other common parameters.
 #' @param control List with test procedure options: \code{N}, \code{burnin},
 #'   \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
-#'   \code{transition_constraint_h0}, \code{transition_constraint_h1},
+#'   \code{transition_constraint_h0}, \code{transition_constraint_h1}, \code{Z_burnin},
 #'   \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
 #'   with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
 #'   \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s
@@ -340,7 +346,9 @@
 #'   (their maximum; reject only if it is below the level), \code{LRN} and
 #'   \code{LRN_fix} (the two simulated null distributions), \code{LRN_cv} and
 #'   \code{LRN_fix_cv}, \code{theta_fix} (the unit-root-fixed parameter
-#'   vector), and \code{control}.
+#'   vector), \code{sim_n} and \code{sim_start} (the number of observations of
+#'   each simulated sample and the rule for the regime of its first date; see
+#'   \code{\link{LMCLRTest}}), and \code{control}.
 #'
 #' @references Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 #' @references Basawa, I. V., Mallik, A. K., McCormick, W. P., Reeves, J. H., & Taylor, R. L. 1991. "Bootstrapping Unstable First-Order Autoregressive Processes." \emph{The Annals of Statistics} 19(2): 1098-1101.
@@ -387,8 +395,8 @@ aURfixLMCTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 #' @return List of class \code{aBfixLMCTest} with the same structure as
 #'   \code{\link{aURfixLMCTest}} (component p-values \code{pval_lmc},
 #'   \code{pval_fix}, composition \code{pval}, the two null distributions, and
-#'   \code{theta_fix} -- here the boundary projection). \code{mdl_h0} is
-#'   returned in canonical regime order.
+#'   \code{theta_fix} -- here the boundary projection; \code{sim_start} is
+#'   \code{"first"}). \code{mdl_h0} is returned in canonical regime order.
 #'
 #' @references Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 #' @references Chib, S. 1998. "Estimation and Comparison of Multiple Change-Point Models." \emph{Journal of Econometrics} 86(2): 221-241.

@@ -140,6 +140,9 @@ simuVARX <- function(mdl_h0, burnin = 100){
 #' @title Simulate Hidden Markov model with normally distributed errors
 #' 
 #' @description This function simulates a Hidden Markov Model process.
+#'
+#' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
+#'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -171,6 +174,9 @@ simuHMM <- function(mdl_h0, burnin = 100){
 #' @title Simulate Markov-switching autoregressive process
 #' 
 #' @description This function simulates a Markov-switching autoregressive process.
+#'
+#' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
+#'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -198,6 +204,9 @@ simuMSAR <- function(mdl_h0, burnin = 100){
 #' @title Simulate Markov-switching ARX process
 #' 
 #' @description This function simulates a Markov-switching autoregressive process.
+#'
+#' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
+#'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -228,6 +237,9 @@ simuMSARX <- function(mdl_h0, burnin = 100){
 #' @title Simulate Markov-switching vector autoregressive process
 #' 
 #' @description This function simulates a Markov-switching vector autoregressive process.
+#'
+#' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
+#'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -258,6 +270,9 @@ simuMSVAR <- function(mdl_h0, burnin = 100){
 #' @title Simulate Markov-switching VARX process
 #' 
 #' @description This function simulates a Markov-switching VARX process.
+#'
+#' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
+#'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -341,7 +356,9 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # stationarity margin has nothing to constrain at p = 0).
   ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint", "stationarity_constraint")
   # Perform some checks for controls
-  nmsC <- c(names(con), ms_inert)
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), ms_inert, "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
@@ -669,7 +686,9 @@ ARXmdl <- function(Y, p, Z, control = list()){
   # shared control list does not warn, and ignored (no linear-model meaning).
   ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
-  nmsC <- c(names(con), ms_inert)
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), ms_inert, "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
@@ -695,13 +714,15 @@ ARXmdl <- function(Y, p, Z, control = list()){
     inter <- beta[1,1]
     phi   <- beta[2:(p+1),1]
     betaZ <- beta[(p+2):nrow(beta),1,drop=F]
-    Zbar  <- as.matrix(colMeans(Z)) 
+    # regressor means over the rows used in the regression (p+1..T), the
+    # centring of the likelihood and of the simulation routines
+    Zbar  <- as.matrix(colMeans(Z[(p+1):(n+p),,drop=F]))
     mu    <- (inter+t(betaZ)%*%Zbar)/(1-sum(phi)) 
   }else{
     inter <- 0
     phi   <- beta[1:p,1]
     betaZ <- beta[(p+1):nrow(beta),1,drop=F]
-    Zbar  <- as.matrix(colMeans(Z))
+    Zbar  <- as.matrix(colMeans(Z[(p+1):(n+p),,drop=F]))
     mu    <- (inter+t(betaZ)%*%Zbar)/(1-sum(phi))
     beta  <- as.matrix(c(inter,beta))
     zz    <- cbind(1,zz)
@@ -721,7 +742,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
         phi   <- cs$phi
         inter <- if (con$const) cs$gamma[1] else 0
         betaZ <- matrix(if (con$const) cs$gamma[-1] else cs$gamma, ncol = 1)
-        Zbar  <- as.matrix(colMeans(Z))
+        Zbar  <- as.matrix(colMeans(Z[(p+1):(n+p),,drop=F]))
         mu    <- (inter+t(betaZ)%*%Zbar)/(1-sum(phi))
         beta  <- as.matrix(c(inter, phi, betaZ))
       }
@@ -982,7 +1003,9 @@ VARXmdl <- function(Y, p, Z, control = list()){
   # shared control list does not warn, and ignored (no linear-model meaning).
   ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
-  nmsC <- c(names(con), ms_inert)
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), ms_inert, "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
@@ -1013,7 +1036,8 @@ VARXmdl <- function(Y, p, Z, control = list()){
     phi     <- t(beta[2:(p*q+1),,drop=F])
     Fmat    <- companionMat(phi,p,q)
     betaZ   <- beta[(p*q+2):nrow(beta),,drop=F]
-    Zbar    <-  as.matrix(colMeans(Z)) 
+    # regressor means over the rows used in the regression (p+1..T)
+    Zbar    <- as.matrix(colMeans(Z[(p+1):(n+p),,drop=F]))
     mu_tmp  <- solve(diag(q*p)-Fmat)%*%(as.matrix(c(inter,rep(0,q*(p-1)))) + 
                                           rbind(t(betaZ),matrix(0,(p-1)*ncol(betaZ),nrow(betaZ)))%*%Zbar)
     mu      <- t(mu_tmp[(1:(q)),,drop=F])
@@ -1022,7 +1046,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
     phi     <- t(beta[1:(p*q),,drop=F])
     Fmat    <- companionMat(phi,p,q)
     betaZ   <- beta[(p*q+1):nrow(beta),,drop=F]
-    Zbar    <- as.matrix(colMeans(Z)) 
+    Zbar    <- as.matrix(colMeans(Z[(p+1):(n+p),,drop=F]))
     mu_tmp  <- solve(diag(q*p)-Fmat)%*%(as.matrix(c(inter,rep(0,q*(p-1)))) + 
                                           rbind(t(betaZ),matrix(0,(p-1)*ncol(betaZ),nrow(betaZ)))%*%Zbar)
     mu      <- t(mu_tmp[(1:(q)),,drop=F])
@@ -1208,7 +1232,9 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   # The stationarity margin forwarded by the testing functions has nothing to
   # constrain in a hidden Markov model (no autoregressive block): recognized
   # and ignored so a shared control list does not warn.
-  nmsC <- c(names(con), "stationarity_constraint")
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), "stationarity_constraint", "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
@@ -2006,7 +2032,9 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
               mle_theta_low = NULL,
               mle_theta_upp = NULL)
   # ----- Perform some checks for controls
-  nmsC <- names(con)
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
@@ -2761,7 +2789,9 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
               mle_theta_low = NULL,
               mle_theta_upp = NULL)
   # ----- Perform some checks for controls
-  nmsC <- names(con)
+  # 'Z' is accepted in control because a fitted model stores the regressors
+  # there; the argument Z is what is used (it replaces the entry below).
+  nmsC <- c(names(con), "Z")
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 

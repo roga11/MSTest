@@ -26,6 +26,10 @@ List with simulated Markov-switching autoregressive process and its DGP properti
 \description{
 This function simulates a Markov-switching autoregressive process.
 }
+\details{
+The regime of the first simulated date is drawn from the stationary distribution of the transition
+  matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
+}
 \examples{
 set.seed(1234)
 # Define DGP of MS AR process

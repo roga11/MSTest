@@ -1,3 +1,80 @@
+# MSTest 0.1.9.9019
+
+## How the tests simulate samples under the null
+
+These changes affect the p-values of `LMCLRTest()`, `MMCLRTest()` and the
+augmented tests. Results for a given seed differ from earlier versions. The
+differences are of the size of ordinary simulation noise, except with short
+samples and many lags, very persistent regimes, or a step-dummy regressor
+near the start of the sample, where they can be larger.
+
+* Simulated samples now have as many observations as the observed sample. With
+  `p` autoregressive lags they were `p` observations shorter, so the simulated
+  statistics were computed from fewer observations than the observed one. No
+  observed value of the series enters a simulated sample, as before.
+* The regime of the first date of a simulated path is now drawn from the
+  stationary distribution of the transition matrix. Paths used to start in the
+  first regime, with the burn-in relied on to remove the effect; for very
+  persistent regimes it did not. This also applies to the simulation functions
+  `simuMSAR()`, `simuMSARX()`, `simuMSVAR()`, `simuMSVARX()` and `simuHMM()`, so
+  a simulation with a given seed gives a different series than before. The boundary procedures (`box_boundary`,
+  `aBfixLMCTest()`) keep their start in the least persistent regime.
+* New `control` entry `Z_burnin` in the tests: where the regressors sit during
+  the burn-in of a simulated sample. `"mean"` (the default, and the previous
+  behaviour) keeps them at their sample mean; `"first"` holds them at their
+  value on the first date, which is the right choice for step dummies.
+* The tests return `sim_n` and `sim_start`: the length of the simulated samples
+  and the rule used for the first regime.
+* The regressors `Z` must be a numeric matrix with one row per observation of
+  `Y` in the tests (previously extra rows were accepted and misaligned).
+* In the simulation functions with regressors (`simuARX()`, `simuMSARX()`,
+  `simuVARX()`, `simuMSVARX()`), the first `p` values of a simulated series now
+  include the regressor term when they are part of the returned sample, that
+  is when the burn-in is shorter than `p`. With the default burn-in nothing
+  changes. The boundary procedures, which use no burn-in, are affected when
+  regressors are supplied.
+
+## Search set of `MMCLRTest()`
+
+* `box_include` also accepts a range per parameter (a matrix with two rows:
+  lower end, upper end), in addition to a single value.
+* New `control` entry `estim_union` (default `TRUE`), a single value or one per
+  parameter. Where it is `FALSE` and `box_include` gives a range, the interval
+  searched for that parameter is exactly that range, and the estimate may lie
+  outside it. This is for a parameter whose estimate is not reliable, such as
+  the coefficient of a dummy for a single date. The p-value at the estimate
+  is still computed, and the reported p-value is never below it.
+
+## Fixes
+
+* `ARXmdl()` and `VARXmdl()`: the reported `mu` was computed with the regressor
+  means over all dates, while the likelihood uses the means over the dates that
+  enter the regression. When the two differ (for example a step dummy near the
+  start of the sample) the reported `logLike`, `AIC` and `BIC` were slightly
+  below their correct values. `mu` now uses the same means as the likelihood.
+  Coefficients, residuals and fitted values are unchanged. Tests with a
+  one-regime null and regressors are affected through the null log-likelihood.
+* `limP()` (the stationary distribution of a transition matrix) lost accuracy
+  when every regime was close to absorbing (staying probabilities within about
+  1e-8 of 1) and then returned equal weights. It is now computed in a way that
+  stays accurate there. Fits of the Markov switching models change only in the
+  last digits; fits of `MSARXmdl()` and `MSVARXmdl()` can change by about 1e-5
+  to 1e-4 in the parameters, because their starting values use the corrected
+  `mu` of the one-regime model.
+* `HLRTest()`: the simulated statistics behind the p-values and critical values
+  are now maxima over the whole grid, as the observed statistic is and as in
+  Hansen's (1992) program. Before, they were maxima over the grid points up to
+  the one where the observed statistic was largest, which made p-values and
+  critical values too small. Every p-value of `HLRTest()` can increase.
+* `HLRTest()`: a grid point at which the second regime is identical to the
+  first (every shift equal to zero, for example `mugrid_from = 0` without a
+  switching variance) is no longer used. The statistic is 0/0 there; the call
+  either stopped with an error or could report a value from that point.
+  Calls with the default grid are not affected by this.
+* Fitting a model with regressors from the settings stored in a fitted model no
+  longer warns about an unknown name `Z`; the tests issued this warning once
+  per simulated sample whenever regressors were supplied.
+
 # MSTest 0.1.9.9018
 
 ## Bounds on the transition probabilities

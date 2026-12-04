@@ -196,11 +196,24 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #' @param p  Number of autoregressive lags. Must be greater than or equal to 0. 
 #' @param k0 Number of regimes under null hypothesis. Must be greater than or equal to 1.
 #' @param k1 Number of regimes under alternative hypothesis. Must be greater than \code{k0}.
-#' @param Z Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix where T is the number of time observations and q is the number of exogenous variables.
+#' @param Z Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix with one row per observation of \code{Y}, where T is the number of time observations and qz is the number of exogenous variables.
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
-#'   \item burnin: Number of simulated observations to remove from beginning. Default is \code{100}.
+#'   \item burnin: Number of extra observations generated before each simulated sample and then discarded, so that
+#'     the simulated series does not depend on its starting values. Default is \code{100}.
+#'   \item Z_burnin: String, \code{"mean"} (default) or \code{"first"}: where the regressors \code{Z} sit during the
+#'     burn-in of each simulated sample. With \code{"mean"} they sit at their mean over the dates used in the fit
+#'     (the regressor term is zero during the burn-in), which suits a general stationary regressor. With
+#'     \code{"first"} they are held at their value on the first date of the sample (the first row of \code{Z}),
+#'     which suits step dummies and other regressors that are constant at the start of the sample: given a burn-in
+#'     long enough for the series to settle, the simulated series is at its level for that value when the sample
+#'     starts. For a regressor that varies from date to date, \code{"first"} treats its first value as
+#'     permanent before the sample, which can start every simulated sample away from its typical level. The
+#'     setting applies to all columns of \code{Z}; with regressors of both kinds, \code{"mean"} is the safer
+#'     choice. It affects only how the simulated samples start, and has no effect without regressors, when
+#'     \code{p = 0}, or when \code{burnin = 0}. When samples are simulated at parameter values with autoregressive roots
+#'     at or above 1, \code{"first"} shifts their starting level by an amount that grows with the burn-in.
 #'   \item converge_check: String or NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
 #'   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
 #'   \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
@@ -228,6 +241,23 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #'   \item use_diff_init_sim: Value which determines the number of initial values to use when estimating models for null distribution. Default is set to use the same as specified in \code{mdl_h0_control} and \code{mdl_h1_control}.
 #' }
 #'
+#' @section Simulated samples: Each simulated sample is generated entirely from the null model at the parameter
+#'   value considered; no observed value of the series enters it. It has as many observations as the observed
+#'   sample, and both models are fitted to it exactly as they are fitted to the observed sample (with \code{p}
+#'   lags, a fit uses the first \code{p} values of the sample it is given as lags). Regressors \code{Z} are held
+#'   at their observed values. For a null with \code{k0 > 1} regimes, the regime of the first simulated date is
+#'   drawn from the stationary distribution of the transition matrix (the long-run share of time spent in each
+#'   regime; see \code{\link{limP}}), so the regimes are in their long-run proportions from the first date. The
+#'   first \code{p} values of each series are simple starting values (a mean plus an error), and the first
+#'   \code{burnin} values are discarded. The observed series is thus treated as a stretch of a process that
+#'   started long before the first date. Use a
+#'   larger \code{burnin} when the autoregressive coefficients are close to a unit root, since the series then
+#'   takes longer to settle. At a parameter value with an absorbing regime (a regime that is never left) the
+#'   stationary distribution puts all its weight on that regime, so the simulated paths stay in it. If the
+#'   transition matrix has several absorbing regimes the stationary distribution is not unique, and the one
+#'   returned by \code{limP} is used (equal weights on the absorbing regimes when each is a single regime). The returned \code{sim_n} and \code{sim_start} record
+#'   the length of the simulated samples and the start rule.
+#'
 #' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by
 #' construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
 #' computed value is a numerical optimization artifact, unless the settings make the null model not nested in
@@ -238,7 +268,7 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 #' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 #' the test conservative. The regime variances are bounded away from zero
-#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
+#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 #'
 #' @return List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
 #' \itemize{
@@ -248,6 +278,8 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #'   \item LRN: A (\code{N x 1}) vector of test statistics from data simulated under the null hypothesis.
 #'   \item pval: P-value of Local Monte Carlo Likelihood Ratio Test.
 #'   \item LRN_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo simulated critical values (from vector \code{LRN}). These are not asymptotic critical values.
+#'   \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
+#'     the rule for the regime of its first date (\code{"stationary"}); see the section on simulated samples.
 #'   \item control: List with test procedure options used.
 #' }
 #'
@@ -264,6 +296,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
               init_method = "warmstart",
               transition_constraint_h0 = 0,
               transition_constraint_h1 = 0,
+              Z_burnin = "mean",
               mdl_h0_control = list(),
               mdl_h1_control = list(),
               use_diff_init_sim = NULL)
@@ -283,6 +316,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if (k1 <= k0){
     stop("LMCLRTest: k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
   }
+  .check_sim_inputs(Y, Z, con[["Z_burnin"]], "LMCLRTest")
   # ----- Transition bounds given at the level of the test: each is written into
   # the corresponding model control unless that control states a bound of its
   # own. The controls are then used for the observed fit and, unchanged, for
@@ -378,12 +412,11 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     LRT_0 <- 0
   }
   names(LRT_0) <- c("LRT_0")
-  # ----- Simulate sample null distribution
-  if (is.null(Z)==FALSE){
-    Zsim <- Z[(p+1):nrow(Z),,drop=F]
-  }else{
-    Zsim <- Z
-  }
+  # ----- Simulate sample null distribution. Each simulated sample has as many
+  # observations as the observed one (see .sim_null_model()), and its fits
+  # receive the regressor rows of all dates.
+  mdl_sim <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]])
+  Zsim <- Z
   mdl_h0_null_cont <- con$mdl_h0_control
   mdl_h1_null_cont <- con$mdl_h1_control
   if (is.null(con$use_diff_init_sim)==FALSE){
@@ -401,7 +434,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if (!is.null(con$mc_seed)) {
     set.seed(con$mc_seed)
     N_buffer <- ceiling(con$N * 1.5) + 10
-    Teps <- mdl_h0$n + con$burnin
+    Teps <- mdl_sim$n + con$burnin
     q_dim <- mdl_h0$q
     predrawn_eps <- lapply(seq_len(N_buffer), function(i) matrix(rnorm(Teps * q_dim), Teps, q_dim))
     if (k0 > 1) {
@@ -415,11 +448,11 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     con$workers <- con$N
   }
   if (con$workers>0){
-    LRN <- LR_samp_dist_par(mdl_h0, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+    LRN <- LR_samp_dist_par(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
                               con$workers, seed = con$mc_seed,
                               predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
   }else{
-    LRN <- LR_samp_dist(mdl_h0, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+    LRN <- LR_samp_dist(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
                           predrawn_eps, predrawn_state_rand)
   }
   # ----- Drop non-finite (failed) draws and check the null distribution is non-empty
@@ -436,7 +469,8 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   names(LRN_cv)  <- paste0(c("0.90","0.95","0.99"), "%")
   # ----- Organize output
   MCLRTest_output <- list(mdl_h0 = mdl_h0, mdl_h1 = mdl_h1, LRT_0 = LRT_0, LRN = LRN,
-                          pval = pval, LRN_cv = LRN_cv, control = con)
+                          pval = pval, LRN_cv = LRN_cv,
+                          sim_n = mdl_sim$n, sim_start = "stationary", control = con)
   class(MCLRTest_output) <- "LMCLRTest"
   return(MCLRTest_output)
 }
@@ -653,29 +687,96 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   x
 }
 
-# 'box_include' supplies per-parameter values the search box must contain (NA =
-# leave that coordinate alone). Length must be exactly length(theta_0) -- no
-# recycling of any kind, since a stretch aimed at the wrong coordinate is the
-# failure mode -- and every non-NA entry finite.
-.validate_box_include <- function(x, n_theta, fn_name = "MMC_bounds"){
+# 'box_include' supplies, per parameter, a value or a range the search box
+# must contain (NA = leave that coordinate alone): a vector with one value per
+# parameter, or a 2-row matrix (lower end, upper end) with one column per
+# parameter. The length (number of columns) must be exactly length(theta_0) --
+# no recycling of any kind, since a stretch aimed at the wrong coordinate is
+# the failure mode -- and every non-NA entry finite. Returns the lower and
+# upper ends as two vectors (equal for a single value).
+.validate_box_include <- function(x, n_theta, fn_name = "MMC_bounds", nm = NULL){
   if (is.null(x)) return(x)
+  who <- function(i) if (is.null(nm)) paste("position", i) else nm[i]
+  par_list <- if (is.null(nm)) "" else paste0(": ", paste(nm, collapse = ", "))
   # rep(NA, n) is logical, and the natural way to write an all-NA vector;
   # accept it as the numeric all-NA no-op it clearly means.
-  if (is.logical(x) && all(is.na(x))) x <- as.numeric(x)
+  if (is.logical(x) && all(is.na(x))) storage.mode(x) <- "numeric"
   if (!is.numeric(x)){
     stop(fn_name, ": 'box_include' must be a numeric vector (received ",
          class(x)[1], "), with NA for coordinates that are not stretched.")
   }
-  if (length(x) != n_theta){
-    stop(fn_name, ": 'box_include' must have length(theta_0) = ",
-         n_theta, " (received length ", length(x), "), with NA for coordinates ",
-         "that are not stretched.")
+  if (is.matrix(x)){
+    # a range per parameter: row 1 = lower end, row 2 = upper end
+    if (nrow(x) != 2L || ncol(x) != n_theta){
+      stop(fn_name, ": 'box_include' given as a matrix must have 2 rows (lower end, upper end) and one column per parameter of the null model (",
+           n_theta, par_list, "); it has ", nrow(x), " row(s) and ", ncol(x), " column(s). Use an NA column for a parameter that is left alone.")
+    }
+    lo <- as.numeric(x[1, ]); up <- as.numeric(x[2, ])
+    half <- xor(is.na(lo), is.na(up))
+    if (any(half)){
+      stop(fn_name, ": 'box_include' gives only one end of the range for ",
+           paste(who(which(half)), collapse = ", "), "; give both ends, or NA for both.")
+    }
+  } else {
+    if (length(x) != n_theta){
+      stop(fn_name, ": 'box_include' given as a vector must have one entry per parameter of the null model (",
+           n_theta, par_list, "); it has ", length(x), ". Use NA for a parameter that is left alone.")
+    }
+    lo <- as.numeric(x); up <- lo
   }
-  if (any(is.infinite(x) | is.nan(x))){
+  if (any(is.infinite(c(lo, up)) | is.nan(c(lo, up)))){
+    bad <- unique(c(lo, up)[is.infinite(c(lo, up)) | is.nan(c(lo, up))])
     stop(fn_name, ": 'box_include' entries must be finite or NA (received ",
-         paste(x[is.infinite(x) | is.nan(x)], collapse = ", "), ").")
+         paste(bad, collapse = ", "), ").")
   }
-  x
+  inv <- which(!is.na(lo) & lo > up)
+  if (length(inv) > 0){
+    stop(fn_name, ": 'box_include' gives a range whose lower end is above its upper end for ",
+         paste(who(inv), collapse = ", "), ".")
+  }
+  list(low = lo, upp = up)
+}
+
+# 'estim_union' says, per parameter, whether the interval built around the
+# estimate (eps, CI_union) is part of the search box. TRUE (the default) for
+# every parameter is the ordinary box. A single value is used for all
+# parameters; otherwise one value per parameter.
+.validate_estim_union <- function(x, n_theta, fn_name = "MMC_bounds", nm = NULL){
+  if (is.null(x)) return(rep(TRUE, n_theta))
+  if (!is.logical(x) || anyNA(x) || !(length(x) %in% c(1L, n_theta))){
+    stop(fn_name, ": 'estim_union' must be TRUE or FALSE, or a logical vector with one entry per parameter of the null model (",
+         n_theta, if (is.null(nm)) "" else paste0(": ", paste(nm, collapse = ", ")), "), without NA.")
+  }
+  if (length(x) == 1L) rep(x, n_theta) else as.logical(x)
+}
+
+# Starting point of the search when the estimate lies outside the box (possible
+# only for parameters with estim_union = FALSE): each coordinate is moved to the
+# nearest point of its interval. A transition column with an entry outside its
+# interval is replaced by the point of {entries within their intervals, sum 1}
+# closest to the estimated column (Euclidean projection: clamp(y - lambda) with
+# lambda solving the sum condition), so that the start is a transition matrix.
+.mmc_project_start <- function(theta_0, theta_low, theta_upp, P_ind, k){
+  th <- pmin(pmax(as.numeric(theta_0), theta_low), theta_upp)
+  if (isTRUE(k > 1)){
+    Ppos <- which(as.numeric(P_ind) == 1)
+    for (j in seq_len(k)){
+      idx <- Ppos[((j - 1) * k + 1):(j * k)]
+      y <- as.numeric(theta_0)[idx]; l <- theta_low[idx]; u <- theta_upp[idx]
+      if (all(y >= l & y <= u)) next
+      if (sum(l) > 1 + 1e-12 || sum(u) < 1 - 1e-12){
+        stop("MMCLRTest: the search box leaves no admissible values for column ", j,
+             " of the transition matrix (its intervals cannot sum to 1: lower ends sum to ",
+             signif(sum(l), 6), ", upper ends to ", signif(sum(u), 6), ").", call. = FALSE)
+      }
+      g <- function(lam) sum(pmin(pmax(y - lam, l), u)) - 1
+      lam_lo <- min(y - u); lam_hi <- max(y - l)
+      lam <- if (g(lam_lo) <= 0) lam_lo else if (g(lam_hi) >= 0) lam_hi else
+        stats::uniroot(g, c(lam_lo, lam_hi), tol = 1e-14)$root
+      th[idx] <- pmin(pmax(y - lam, l), u)
+    }
+  }
+  th
 }
 
 # The moment-anchored ranges R for the boundary search's rough block. Kept
@@ -982,11 +1083,61 @@ MMC_bounds <- function(mdl_h0, con){
   # their existing semantics and can still remove an inadmissible value; that
   # contradiction is caught loudly after the clamps rather than silently
   # overridden (checked at the end of this function).
-  box_inc <- .validate_box_include(con$box_include, length(theta_0))
+  box_inc <- .validate_box_include(con$box_include, length(theta_0), nm = names(theta_0))
+  # 'estim_union': where FALSE and a range is given in 'box_include', the
+  # interval of that parameter is the range itself; the interval around the
+  # estimate (eps, CI_union) is not part of it, so the estimate can lie outside
+  # the box. Without a range there is nothing to replace the interval around
+  # the estimate with, and the setting has no effect for that parameter. A
+  # single FALSE applies to the parameters that have a range; a warning is
+  # given when it applies to none, and for each entry of a vector that is FALSE
+  # without a range.
+  est_un <- .validate_estim_union(con$estim_union, length(theta_0), nm = names(theta_0))
+  if (any(!est_un)){
+    has_range <- if (is.null(box_inc)) rep(FALSE, length(theta_0)) else !is.na(box_inc$low)
+    no_range <- !est_un & !has_range
+    if (length(con$estim_union) == 1L){
+      if (!any(has_range)){
+        warning("MMC_bounds: 'estim_union = FALSE' has no effect: 'box_include' gives no range, so every interval is the one built around the estimate ('eps', 'CI_union').",
+                call. = FALSE)
+      }
+    } else if (any(no_range)){
+      nm <- names(theta_0)[no_range]
+      if (is.null(nm)) nm <- paste("position", which(no_range))
+      warning("MMC_bounds: 'estim_union = FALSE' has no effect for ", paste(nm, collapse = ", "),
+              ": no range is given for it in 'box_include', so its interval is the one built around the estimate ('eps', 'CI_union').",
+              call. = FALSE)
+    }
+    est_un[no_range] <- TRUE
+    # The entries of a column of the transition matrix sum to 1, so a range for
+    # some of them is searched together with the intervals of the others. When
+    # only part of a column has estim_union = FALSE, the intervals built around
+    # the estimate for the rest can leave few or no valid columns.
+    if (k0 > 1 && any(!est_un)){
+      Ppos <- which(as.numeric(mdl_h0$theta_P_ind) == 1)
+      part <- vapply(seq_len(k0), function(j){ o <- !est_un[Ppos[((j - 1) * k0 + 1):(j * k0)]]; any(o) && !all(o) }, logical(1))
+      if (any(part)){
+        warning("MMC_bounds: 'estim_union = FALSE' is set for some but not all transition probabilities of column ",
+                paste(which(part), collapse = ", "), " of the transition matrix. The entries of a column sum to 1, so the other entries are still searched around their estimates and few candidates may be valid; give a range (with estim_union = FALSE) for every entry of the column.",
+                call. = FALSE)
+      }
+    }
+  }
   if (!is.null(box_inc)){
-    inc_idx <- which(!is.na(box_inc))
-    theta_low[inc_idx] <- pmin(c(theta_low)[inc_idx], box_inc[inc_idx])
-    theta_upp[inc_idx] <- pmax(c(theta_upp)[inc_idx], box_inc[inc_idx])
+    inc_idx <- which(!is.na(box_inc$low))
+    theta_low[inc_idx] <- pmin(c(theta_low)[inc_idx], box_inc$low[inc_idx])
+    theta_upp[inc_idx] <- pmax(c(theta_upp)[inc_idx], box_inc$upp[inc_idx])
+    off_idx <- which(!est_un)
+    theta_low[off_idx] <- box_inc$low[off_idx]
+    theta_upp[off_idx] <- box_inc$upp[off_idx]
+    # A single value with estim_union = FALSE fixes the parameter at that
+    # value. GenSA does not accept an interval of zero width, so for GenSA it
+    # is widened by 1e-8 on each side, as a zero 'eps' is.
+    if (isTRUE(con$type == "GenSA")){
+      zero_w <- off_idx[box_inc$low[off_idx] == box_inc$upp[off_idx]]
+      theta_low[zero_w] <- theta_low[zero_w] - 1e-8
+      theta_upp[zero_w] <- theta_upp[zero_w] + 1e-8
+    }
     # With the search set aligned to an estimation stationarity margin, a
     # requested autoregressive point outside the margin can never be searched
     # (the margin gate excludes it), so the request is contradictory and errors
@@ -995,10 +1146,25 @@ MMC_bounds <- function(mdl_h0, con){
       sc_inc <- .validate_stationarity_constraint(con[["mdl_h0_control"]][["stationarity_constraint"]], "MMC_bounds")
       if (sc_inc > 0){
         phi_pos_inc <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
-        phi_inc <- box_inc[phi_pos_inc]
-        phi_inc[is.na(phi_inc)] <- as.numeric(theta_0)[phi_pos_inc][is.na(phi_inc)]
-        if (.phi_companion_radius(phi_inc) > 1 - sc_inc + 1e-12){
-          stop("MMC_bounds: 'box_include' asks the search box to contain an autoregressive point with companion spectral radius ", signif(.phi_companion_radius(phi_inc), 6),
+        # The largest radius over the corners of the requested autoregressive
+        # range (coefficients without a request are held at the estimate). The
+        # check is made at the corners only: for more than two coefficients a
+        # point inside the range can have a slightly larger radius than every
+        # corner, and such a point is excluded during the search by the margin
+        # itself. With more than 12 coefficients given a range the corners are
+        # too many to enumerate and only the two extreme ones are checked.
+        phi_lo <- box_inc$low[phi_pos_inc]; phi_up <- box_inc$upp[phi_pos_inc]
+        phi_at <- as.numeric(theta_0)[phi_pos_inc]
+        phi_lo[is.na(phi_lo)] <- phi_at[is.na(phi_lo)]; phi_up[is.na(phi_up)] <- phi_at[is.na(phi_up)]
+        if (sum(phi_lo != phi_up) <= 12){
+          ends <- lapply(seq_along(phi_lo), function(j) unique(c(phi_lo[j], phi_up[j])))
+          corners <- as.matrix(expand.grid(ends))
+        } else {
+          corners <- rbind(phi_lo, phi_up)
+        }
+        phi_rad <- max(apply(corners, 1, .phi_companion_radius))
+        if (phi_rad > 1 - sc_inc + 1e-12){
+          stop("MMC_bounds: 'box_include' asks the search box to contain an autoregressive point with companion spectral radius ", signif(phi_rad, 6),
                ", outside the stationarity margin (radius <= ", 1 - sc_inc, ") that 'stationarity_constraint' imposes on every fit -- contradictory controls. Set box_match_constraints = FALSE to search beyond the estimation constraint set.")
         }
       }
@@ -1088,14 +1254,16 @@ MMC_bounds <- function(mdl_h0, con){
   # the coordinate rather than silently searching a box that excludes the
   # point the caller asked for.
   if (!is.null(box_inc)){
-    inc_idx <- which(!is.na(box_inc))
-    out_inc <- inc_idx[box_inc[inc_idx] < c(theta_low)[inc_idx] - 1e-12 |
-                       box_inc[inc_idx] > c(theta_upp)[inc_idx] + 1e-12]
+    inc_idx <- which(!is.na(box_inc$low))
+    out_inc <- inc_idx[box_inc$low[inc_idx] < c(theta_low)[inc_idx] - 1e-12 |
+                       box_inc$upp[inc_idx] > c(theta_upp)[inc_idx] + 1e-12]
     if (length(out_inc) > 0){
       nm <- names(theta_0)[out_inc]
       if (is.null(nm)) nm <- paste("position", out_inc)
       stop("MMC_bounds: 'box_include' asks for ",
-           paste(sprintf("%s = %.6g", nm, box_inc[out_inc]), collapse = ", "),
+           paste(ifelse(box_inc$low[out_inc] == box_inc$upp[out_inc],
+                        sprintf("%s = %.6g", nm, box_inc$low[out_inc]),
+                        sprintf("%s in [%.6g, %.6g]", nm, box_inc$low[out_inc], box_inc$upp[out_inc])), collapse = ", "),
            " but an admissible-region control (variance_constraint / P_low / P_upp / ",
            "phi_low / phi_upp) excludes it from the box. The controls are contradictory; ",
            "relax the clamp or drop the box_include entry.")
@@ -1137,8 +1305,12 @@ MMC_bounds <- function(mdl_h0, con){
   # over a region containing theta_0 (and pso, whose 'par' seed must lie in the box,
   # would silently drop it). Reachable through 'phi_low'/'phi_upp' or
   # 'P_low'/'P_upp' set narrower than the fitted value, not just through 'eps'.
-  if (any(theta_0 < theta_low | theta_0 > theta_upp)){
-    bad <- which(theta_0 < theta_low | theta_0 > theta_upp)
+  # Not checked for a parameter whose interval is a stated range with
+  # estim_union = FALSE: there the estimate may lie outside the box (it remains
+  # a candidate through the p-value at the estimate, and the search starts at
+  # the nearest point of the box).
+  if (any((theta_0 < theta_low | theta_0 > theta_upp) & est_un)){
+    bad <- which((theta_0 < theta_low | theta_0 > theta_upp) & est_un)
     nm  <- names(theta_0)[bad]
     if (is.null(nm)) nm <- paste("position", bad)
     stop("MMC_bounds: the fitted parameter vector falls outside the search box for ",
@@ -1161,11 +1333,24 @@ MMC_bounds <- function(mdl_h0, con){
 #' @param p  Number of autoregressive lags. Must be greater than or equal to 0. 
 #' @param k0 Number of regimes under null hypothesis. Must be greater than or equal to 1.
 #' @param k1 Number of regimes under alternative hypothesis. Must be greater than \code{k0}.
-#' @param Z  Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix where T is the number of time observations and q is the number of exogenous variables.
+#' @param Z  Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix with one row per observation of \code{Y}, where T is the number of time observations and qz is the number of exogenous variables.
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
-#'   \item burnin: Number of simulated observations to remove from beginning. Default is \code{100}.
+#'   \item burnin: Number of extra observations generated before each simulated sample and then discarded, so that
+#'     the simulated series does not depend on its starting values. Default is \code{100}.
+#'   \item Z_burnin: String, \code{"mean"} (default) or \code{"first"}: where the regressors \code{Z} sit during the
+#'     burn-in of each simulated sample. With \code{"mean"} they sit at their mean over the dates used in the fit
+#'     (the regressor term is zero during the burn-in), which suits a general stationary regressor. With
+#'     \code{"first"} they are held at their value on the first date of the sample (the first row of \code{Z}),
+#'     which suits step dummies and other regressors that are constant at the start of the sample: given a burn-in
+#'     long enough for the series to settle, the simulated series is at its level for that value when the sample
+#'     starts. For a regressor that varies from date to date, \code{"first"} treats its first value as
+#'     permanent before the sample, which can start every simulated sample away from its typical level. The
+#'     setting applies to all columns of \code{Z}; with regressors of both kinds, \code{"mean"} is the safer
+#'     choice. It affects only how the simulated samples start, and has no effect without regressors, when
+#'     \code{p = 0}, or when \code{burnin = 0}. When samples are simulated at parameter values with autoregressive roots
+#'     at or above 1, \code{"first"} shifts their starting level by an amount that grows with the burn-in.
 #'   \item converge_check: String of NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
 #'   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed (unless \code{silence = TRUE}).
 #'   \item mc_seed: Integer seed for reproducible Monte Carlo simulations and fixed-error MMC (Dufour 2006, Prop. 4.2). When set, seeds the RNG before observed-data estimation, pre-draws innovations once and holds them fixed across all optimizer evaluations, ensuring full reproducibility (including the observed LRT statistic) and theoretical size control. Internal seeds (optimizer trajectory, worker streams, CRN scheme) are drawn from the \code{mc_seed} stream rather than derived by arithmetic, so consecutive \code{mc_seed} values across replications of an outer simulation study do not produce colliding RNG streams; for studies with more than about 10^4 replications, well-separated seeds are still recommended. Default is \code{NULL}, in which case internal seeds are drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure
@@ -1187,9 +1372,8 @@ MMC_bounds <- function(mdl_h0, con){
 #'     model first to see the order) and keep \code{P_low = 0} and \code{P_upp = 1} (their defaults). The
 #'     transition matrix is searched through its free entries, one entry per column being determined by the column
 #'     sum, so for \code{k0 >= 3} many candidates of such a wide box are not valid transition matrices and are
-#'     discarded, which uses up part of the search budget. A candidate with an absorbing regime is simulated
-#'     starting in the first regime, so the simulated series, and the p-value at that candidate, depend on which
-#'     regime comes first in the ordering of the fitted null model.
+#'     discarded, which uses up part of the search budget. At a candidate with an absorbing regime the
+#'     simulated paths start in that regime and stay in it (see the section on simulated samples).
 #'   \item CI_union: Boolean determining if union of set determined by \code{eps} and confidence set should be used to define consistent set for search. Default is \code{TRUE}.
 #'   \item lambda: Double determining penalty on nonlinear constraint. Default is \code{100}.
 #'   \item stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -1198,9 +1382,37 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item P_low: Value with lower bound for transition probabilities when optimizing. Default is \code{0}.
 #'   \item P_upp: Value with upper bound for transition probabilities when optimizing. Default is \code{1}.
 #'   \item variance_constraint: Double used to determine the lower bound for variance in parameter set for search. Value should be between \code{0} and \code{1} as it is multiplied by consistent point estimates of variances. Default is \code{0.01} (i.e., \code{1\%} of consistent point estimates.
-#'   \item box_include: Optional numeric vector of length \code{length(mdl_h0$theta)} giving, per parameter, a value the search box must contain (\code{NA} entries are left untouched). Applied after the \code{eps}/\code{CI_union} construction, so it only ever widens the box, and only where the ordinary construction does not already reach the value. The widening is TWO-SIDED: the coordinate's interval becomes the convex hull of the ordinary interval and the requested value, \code{[min(lower, v), max(upper, v)]}, so the value is covered even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_constraint}, \code{P_low}/\code{P_upp},
+#'   \item box_include: Optional. Per parameter, a value or a range the search box must contain: either a numeric
+#'     vector of length \code{length(mdl_h0$theta)} (one value per parameter), or a matrix with two rows (lower end,
+#'     upper end of a range) and one column per parameter. \code{NA} entries (an \code{NA} column of the matrix)
+#'     leave a parameter untouched. The parameters are in the order of the parameter vector of the null model,
+#'     shown with its names by \code{names(mdl_h0$theta)} (fit the null model first, for example with
+#'     \code{\link{estimMdl}} or \code{ARXmdl}, to see it). For example, for a null with parameters \code{mu},
+#'     \code{phi_1}, \code{x_1}, \code{sig}, a range from -1 to 1 for the regressor coefficient \code{x_1} is
+#'     \code{b <- matrix(NA_real_, 2, 4); b[, 3] <- c(-1, 1)}. With \code{estim_union = TRUE} (the default) it is applied after the
+#'     \code{eps}/\code{CI_union} construction and only ever widens the box: the interval of the parameter becomes
+#'     the smallest interval containing both the ordinary interval and the value or range, so the value is covered
+#'     even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_constraint}, \code{P_low}/\code{P_upp},
 #'     \code{phi_low}/\code{phi_upp}) keep their usual meaning; if one of them excludes a requested value the call errors (the controls are contradictory) rather than silently searching a box that misses the requested point. The main use is unit-root testing: with \code{stationary_constraint = FALSE} and \code{phi_upp} not binding below 1, setting the autoregressive coordinate(s) of \code{box_include} to the unit-root point guarantees the search set contains it in every sample, per Rodriguez-Rondon & Dufour (2026a); for \code{p > 1} pass the coefficients obtained by moving the long-run coefficient \code{sum(phi)} to 1 while holding the short-run (augmented Dickey-Fuller) coefficients fixed, as computed e.g. by \code{\link{aURfixLMCTest}}'s reported \code{theta_fix}. In this configuration keep the box tight above 1 (a small \code{eps}, e.g. \code{0.02}, or
 #'     \code{phi_upp} slightly above 1, e.g. \code{1.02}): a box reaching far into the explosive region admits candidates whose simulated series overflow, so every one of their draws fails estimation and the candidate is only penalized after the full per-draw retry budget -- valid, but a large waste of computation per such candidate. Default is \code{NULL}.
+#'   \item estim_union: Logical, or a logical vector with one entry per parameter: whether the interval built
+#'     around the estimate (\code{eps}, \code{CI_union}) is part of the search box for that parameter. Default
+#'     \code{TRUE} for all parameters: the ordinary box, in which the estimate always lies. Where it is \code{FALSE}
+#'     and \code{box_include} gives a range for the parameter, the interval of that parameter is exactly that range:
+#'     \code{eps} and \code{CI_union} are not applied to it, and the estimate may lie outside (to combine the range
+#'     with the interval around the estimate, leave it \code{TRUE}). A single value in \code{box_include} in place
+#'     of a range fixes the parameter at that value. This is meant for a parameter whose estimate
+#'     does not become reliable as the sample grows, such as the coefficient of a dummy for a single date, when a
+#'     range can be fixed in advance. The p-value at the estimate (\code{pval_0}) is always computed as well, and
+#'     the reported p-value is never below it; the search starts at the point of the box nearest to the estimate.
+#'     For that parameter the finite-sample guarantee of the test then rests on its true value lying in the stated
+#'     range. A vector is given by position, in the order of \code{names(mdl_h0$theta)} (see
+#'     \code{box_include}). A single \code{FALSE} applies to every parameter for which \code{box_include} gives a
+#'     range. An entry that is \code{FALSE} for a parameter without a range has no effect, and a warning says so.
+#'     For transition probabilities, give a range for every entry of a column: the entries of a column sum to 1,
+#'     so a range for only some of them is searched together with the intervals around the estimates of the
+#'     others, and a warning is given. Not available with \code{box_boundary = "face"} (an error); with \code{box_boundary = "union"} the boundary ranges are
+#'     joined to the interval afterwards, so it can be wider than the stated range.
 #'   \item box_boundary: Optional string enabling the boundary-setting search box for a null with \code{k0 >= 2} regimes, one of which may be absorbing. Requires \code{burnin = 0}: the boundary family simulates every candidate transient-start with no burn-in, and the regimes are relabeled canonically first via \code{\link{canonicalize_regimes}} so the absorbing regime is last. The family's initial condition is part of its definition: every candidate's chain is initialized in \strong{canonical state 1 of the fitted null} -- the least persistent transient regime at the fit -- and over the search box that initial state is inherited by index (candidates are never re-sorted, even where a candidate's persistence ordering differs from the fit's). With \code{k0 = 2} the transient regime is unique, so this pins the initial state with no choice made; with \code{k0 >= 3} it is a fixed-vertex
 #'     family definition -- a maintained modeling statement about the data, on the same footing as transient-start itself -- and the procedure's finite-sample validity is conditional on it. At \code{p = 0} the chain is initialized in the transient regime at time 0 (the first observation's state is a draw from that state's transition distribution). Multivariate models are supported -- the transient block's ranges are built per series, and since a per-coordinate box cannot express positive definiteness, the search runs over the box intersected with the admissible parameter space (a candidate whose assembled regime covariance is not positive definite is excluded before simulation; see \code{pd_penalty_hits} in the output). Exogenous regressors are supported: their common coefficients belong to the clean block (identified by the whole sample, like the autoregressive
 #'     coefficients), so they keep their ordinary range in \code{"union"} mode and are held at their estimates in \code{"face"} mode; \code{Z} must be fixed (deterministic) or strictly exogenous regressors -- dummy variables are deterministic and fully supported. One scope note for the clean-block ranges: the consistency argument behind them attaches per coefficient, to coefficients whose regressor's information grows with the sample; a coefficient identified only by a fixed observation window (e.g. a short-lived dummy) is instead covered through the maintained containment of its range, so widen that coordinate's range if it matters. \code{"union"} stretches the ordinary search box per coordinate: the transient (rough) block's ranges are widened to the moment-anchored ranges of \code{boundary_R}, and the absorbing regime's transition-matrix column is stretched so the
@@ -1240,6 +1452,9 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item mdl_h0: List with restricted model attributes.
 #'   \item mdl_h1: List with unrestricted model attributes.
 #'   \item mdl_h0_mmc: List describing the parameter value at which the maximized Monte Carlo p-value is attained (or, when \code{box_boundary = "face"}, the boundary projection): \code{theta} (the parameter value, also returned as \code{theta_h0}), \code{logLike} (the log-likelihood of the null model there) and \code{note}. This value is not an estimate, so no standard errors or fitted quantities are reported for it; the null estimate and its standard errors are in \code{mdl_h0}. To simulate from it, use \code{simuMdl(mdledit(mdl_h0, theta_h0, p, q, k0, exog), p, q, k0, burnin, exog)}, where \code{q} is the number of series, \code{exog} is \code{TRUE} when \code{Z} was supplied, and \code{burnin} is the burn-in length (\code{control$burnin}).
+#'     This gives a sample from the model at that parameter value with as many observations as the fit used (the
+#'     sample length minus \code{p}). The samples simulated inside the test are as long as the observed sample
+#'     (\code{sim_n}) and are not returned.
 #'   \item mdl_h1_mmc: List with unrestricted model attributes (same as \code{mdl_h1}).
 #'   \item LRT_0: Value of test statistic from observed data.
 #'   \item pval: Maximized p-value of the Maximized Monte Carlo Likelihood Ratio Test.
@@ -1249,6 +1464,9 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item mmc_optimout: Optimization output object returned by the selected optimizer (\code{pso}, \code{GenSA}, or \code{GA}). For \code{k0 >= 2} the search itself runs over a reduced parameter vector (the transition matrix contributes only its free entries), and the optimizer's reported solution (\code{$par} for \code{pso}/\code{GenSA}, \code{@solution} for \code{GA}) is mapped back to the full \code{theta} coordinates used everywhere else in the return value; other diagnostic fields inside \code{mmc_optimout} (e.g. \code{pso}'s \code{trace.stats$x}, \code{GenSA}'s \code{trace.mat}) are left in the reduced search coordinates.
 #'   \item pval_0: Monte Carlo p-value at the initial (estimated) nuisance parameter values \code{theta_0} -- the Local MC point of the search. Present for every estimate-centered search; the reported \code{pval} satisfies \code{pval >= pval_0} by construction (enforced directly, not merely relied on from the optimizer's own search). With \code{box_boundary = "face"} the fitted point lies outside the searched set, so this field is replaced by \code{pval_proj}: the evaluation at the unclamped boundary projection of the fitted parameters (reported as \code{theta_face_proj}), with \code{pval >= pval_proj} enforced the same way.
 #'   \item theta_low, theta_upp: The realized search box (full parameter coordinates, named) after every widening and clamp -- stored so it can be verified from saved output whether the box contained a target value.
+#'   \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
+#'     the rule for the regime of its first date (\code{"stationary"}, or \code{"first"} with \code{box_boundary});
+#'     see the section on simulated samples.
 #'   \item optim_diagnostics: List with \code{type} (the optimizer, or \code{"early_stop"} when the search ended
 #'     because of \code{threshold_stop}: either it was skipped, since the p-value at the starting point already met
 #'     the threshold, or it ran and stopped once a candidate met it; in both cases the reported \code{pval} is a
@@ -1266,6 +1484,27 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item boundary_mode, absorbing_regime, theta_face_proj, seed_repair: Present only when \code{box_boundary} is used -- the mode, the absorbing regime's index after canonical labeling (always \code{k0}), and (face mode) the unclamped boundary projection whose evaluation is \code{pval_proj} together with \code{seed_repair} (whether the clamped search seed's transient covariance needed the positive-definiteness repair, and the off-diagonal shrinkage factor applied). With \code{box_boundary} set, \code{mdl_h0} is returned in canonical regime order (see \code{\link{canonicalize_regimes}}).
 #' }
 #'
+#' @section Simulated samples: Each simulated sample is generated entirely from the null model at the parameter
+#'   value considered; no observed value of the series enters it. It has as many observations as the observed
+#'   sample, and both models are fitted to it exactly as they are fitted to the observed sample (with \code{p}
+#'   lags, a fit uses the first \code{p} values of the sample it is given as lags). Regressors \code{Z} are held
+#'   at their observed values. For a null with \code{k0 > 1} regimes, the regime of the first simulated date is
+#'   drawn from the stationary distribution of the transition matrix (the long-run share of time spent in each
+#'   regime; see \code{\link{limP}}), so the regimes are in their long-run proportions from the first date. The
+#'   first \code{p} values of each series are simple starting values (a mean plus an error), and the first
+#'   \code{burnin} values are discarded. The observed series is thus treated as a stretch of a process that
+#'   started long before the first date. Use a
+#'   larger \code{burnin} when the autoregressive coefficients are close to a unit root, since the series then
+#'   takes longer to settle. At a parameter value with an absorbing regime (a regime that is never left) the
+#'   stationary distribution puts all its weight on that regime, so the simulated paths stay in it. If the
+#'   transition matrix has several absorbing regimes the stationary distribution is not unique, and the one
+#'   returned by \code{limP} is used (equal weights on the absorbing regimes when each is a single regime). With \code{box_boundary}, every path instead
+#'   starts in the first regime with no burn-in (for a model without lags, \code{p = 0}, the regime of the first
+#'   date is drawn as a transition out of the first regime); the regimes are ordered beforehand so that the first
+#'   one is the regime with the smallest probability of staying. The returned \code{sim_n} and \code{sim_start} record the
+#'   length of the simulated samples and the rule used for the first regime (\code{"stationary"} or
+#'   \code{"first"}); the rule is set by the procedure, not by the user.
+#'
 #' @section Numerical policy for the LR statistic: For nested models the LR statistic is non-negative by
 #' construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
 #' computed value is a numerical optimization artifact, unless the settings make the null model not nested in
@@ -1276,7 +1515,7 @@ MMC_bounds <- function(mdl_h0, con){
 #' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 #' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 #' the test conservative. The regime variances are bounded away from zero
-#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
+#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 #'
 #' @references Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 #' @example /inst/examples/MMCLRTest_examples.R
@@ -1303,11 +1542,13 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
               init_method = "warmstart",
               crn = TRUE,
               box_include = NULL,
+              estim_union = TRUE,
               box_boundary = NULL,
               boundary_R = NULL,
               box_match_constraints = FALSE,
               transition_constraint_h0 = 0,
               transition_constraint_h1 = 0,
+              Z_burnin = "mean",
               mdl_h0_control = list(getSE = TRUE),
               mdl_h1_control = list(getSE = TRUE),
               use_diff_init_sim = NULL,
@@ -1333,6 +1574,10 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   }
   if (k1 <= k0){
     stop("MMCLRTest: k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
+  }
+  .check_sim_inputs(Y, Z, con[["Z_burnin"]], "MMCLRTest")
+  if (!is.null(con$estim_union) && (!is.logical(con$estim_union) || anyNA(con$estim_union) || length(con$estim_union) == 0L)){
+    stop("MMCLRTest: 'estim_union' must be TRUE or FALSE, or a logical vector with one entry per parameter of the null model, without NA.")
   }
   # ----- Transition bounds given at the level of the test: each is written into
   # the corresponding model control unless that control states a bound of its
@@ -1388,6 +1633,9 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     }
     if (identical(con$box_boundary, "face") && !is.null(con$box_include)){
       stop("MMCLRTest: 'box_include' is not meaningful with box_boundary = \"face\" -- the face set is defined by the boundary_R ranges and the pinned coordinates, not by the eps/CI box that box_include stretches.")
+    }
+    if (identical(con$box_boundary, "face") && is.logical(con$estim_union) && any(!con$estim_union, na.rm = TRUE)){
+      stop("MMCLRTest: 'estim_union = FALSE' is not meaningful with box_boundary = \"face\" -- the face set is defined by the boundary_R ranges and the pinned coordinates, not by intervals around the estimate or ranges given in box_include.")
     }
     con$boundary_R <- .validate_boundary_R(con$boundary_R)
   }
@@ -1526,7 +1774,15 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # The search starts at the fitted theta_0 (in-box by MMC_bounds' pre-flight
   # checks), except in face mode, where it starts at the clamped projection
   # (in-box by construction; pso silently drops an out-of-box 'par').
+  # With estim_union = FALSE for some parameter the estimate can lie outside
+  # the box; the search then starts at the nearest admissible point of the box
+  # (the estimate itself stays a candidate through p_seed below).
   theta_start      <- if (is_face) fb$proj_clamped else theta_0
+  start_moved      <- !is_face && any(theta_0 < theta_low | theta_0 > theta_upp)
+  if (start_moved){
+    theta_start <- .mmc_project_start(theta_0, theta_low, theta_upp, mdl_h0$theta_P_ind, k0)
+    names(theta_start) <- names(theta_0)
+  }
   theta_0_search   <- theta_start[reduced_idx]
   theta_low_search <- theta_low[reduced_idx]
   theta_upp_search <- theta_upp[reduced_idx]
@@ -1550,13 +1806,12 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # Tell LR_samp_dist to warm-start each draw's alternative fit from that draw's
   # own null fit (identical procedure to the observed-data side).
   mdl_h1_null_cont$init_method <- con$init_method
-  if (is.null(Z)==FALSE){
-    Zsim <- Z[(p+1):nrow(Z),,drop=F]
-    exog <- TRUE
-  }else{
-    Zsim <- Z
-    exog <- FALSE
-  }
+  # Simulated samples have as many observations as the observed one, and
+  # their fits receive the regressor rows of all dates (see .sim_null_model(),
+  # which builds the model copy 'mdl_sim' used for simulation below).
+  Zsim <- Z
+  exog <- !is.null(Z)
+  mdl_sim <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = !is.null(con$box_boundary))
   # ----- Internal seeds (optimizer trajectory, worker streams, CRN scheme).
   # Drawn from the mc_seed stream and then re-seeding (draw-then-reseed) so the
   # pre-drawn innovations below are bit-identical for a given mc_seed. Drawn
@@ -1576,7 +1831,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   }
   # ----- Pre-draw innovations for fixed-error MMC (Dufour 2006, Prop. 4.2)
   N_buffer <- ceiling(con$N * 1.5) + 10
-  Teps <- mdl_h0$n + con$burnin   # T + burnin
+  Teps <- mdl_h0$n + mdl_h0$p + con$burnin   # T + burnin
   q_dim <- mdl_h0$q
   # Set RNG seed for reproducibility (consumed by rnorm/runif below)
   if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
@@ -1703,7 +1958,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # moves to the clamped one). Bypasses the reduced/recorded wrappers by
   # design (it is not a search evaluation).
   p_seed_point <- if (is_face) fb$proj_unclamped else theta_0
-  p_seed <- obj_max(p_seed_point, mdl_h0, k1, LRT_0, con$N, con$burnin, p_seed_workers, con$lambda,
+  p_seed <- obj_max(p_seed_point, mdl_sim, k1, LRT_0, con$N, con$burnin, p_seed_workers, con$lambda,
                     con$stationary_constraint, mdl_h1$control$thtol, Zsim, exog,
                     mdl_h0_null_cont, mdl_h1_null_cont, predrawn_eps, predrawn_state_rand)
   if (is_face && is.finite(p_seed) && p_seed < 0){
@@ -1758,7 +2013,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     # begin optimization
     mmc_out   <- pso::psoptim(par = theta_0_search, fn = obj_min_search, lower = theta_low_search, upper = theta_upp_search,
                               gr = NULL, control = con$optim_control,
-                              mdl_h0 = mdl_h0, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
+                              mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
                               lambda = con$lambda, stationary_constraint = con$stationary_constraint,
                               thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
                               mdl_h1_control = mdl_h1_null_cont,
@@ -1774,7 +2029,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     # begin optimization
     mmc_out   <- GenSA::GenSA(par = theta_0_search, fn = obj_min_search, lower = theta_low_search, upper = theta_upp_search,
                               control = con$optim_control,
-                              mdl_h0 = mdl_h0, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
+                              mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
                               lambda = con$lambda, stationary_constraint = con$stationary_constraint,
                               thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
                               mdl_h1_control = mdl_h1_null_cont,
@@ -1790,7 +2045,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     if (is.null(ga_ctrl)) ga_ctrl <- list()
     if (is.null(ga_ctrl$popSize)) ga_ctrl$popSize <- 10
     ga_fixed <- list(type = "real-valued", fitness = obj_max_search,
-                     mdl_h0 = mdl_h0, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
+                     mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
                      lambda = con$lambda, stationary_constraint = con$stationary_constraint,
                      thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
                      mdl_h1_control = mdl_h1_null_cont,
@@ -1832,8 +2087,10 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # In face mode the evaluated set is the face box plus the unclamped
   # projection, and the reported theta must be the point the reported p-value
   # belongs to: when the projection's evaluation strictly beats the search, the
-  # projection is the maximizer (ties go to the search point).
-  if (is_face && !is_early_stop && p_seed > pval){
+  # projection is the maximizer (ties go to the search point). The same holds
+  # when the estimate lies outside the box (estim_union = FALSE): the evaluated
+  # set is the box plus the estimate.
+  if ((is_face || start_moved) && !is_early_stop && p_seed > pval){
     theta <- p_seed_point
   }
   pval <- max(pval, p_seed)
@@ -1907,7 +2164,9 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
                            theta_h0 = theta_h0, theta_h1 = theta_h1, control = con,
                            mmc_optimout = mmc_out,
                            theta_low = theta_low, theta_upp = theta_upp,
-                           optim_diagnostics = optim_diagnostics)
+                           optim_diagnostics = optim_diagnostics,
+                           sim_n = mdl_sim$n,
+                           sim_start = if (is.null(con$box_boundary)) "stationary" else "first")
   # The reference evaluation is reported under the name that says what it is:
   # pval_0 is the Local MC p-value at the fitted theta_0, which exists for
   # every estimate-centered search; the face set does not contain theta_0, so

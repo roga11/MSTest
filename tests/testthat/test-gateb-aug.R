@@ -76,16 +76,18 @@ test_that("aURfix component 2 replays the estimation stream (the shared-randomne
   theta_fix <- as.numeric(mdl_h0$theta)
   theta_fix[which(as.numeric(mdl_h0$theta_phi_ind) == 1)] <- 1
   set.seed(74)
-  Nb <- ceiling(19 * 1.5) + 10; Teps <- mdl_h0$n + 100
+  # the model copy handed to the simulation: as many observations as y_ur
+  msim <- mdl_h0; msim$n <- nrow(y_ur)
+  Nb <- ceiling(19 * 1.5) + 10; Teps <- nrow(y_ur) + 100
   pe <- lapply(seq_len(Nb), function(i) matrix(rnorm(Teps), Teps, 1))
   h0c <- mdl_h0$control
   h1c <- mdl_h1$control; h1c$init_theta_extra <- NULL; h1c$init_method <- "warmstart"
   S <- get(".Random.seed", envir = globalenv())
-  LRN1 <- suppressWarnings(LR_samp_dist(mdl_h0, 2, 19, 100, NULL, h0c, h1c, pe, NULL))
+  LRN1 <- suppressWarnings(LR_samp_dist(msim, 2, 19, 100, NULL, h0c, h1c, pe, NULL))
   LRN1 <- LRN1[is.finite(LRN1)]
   p1m <- MCpval(unname(LRT_0), LRN1, "geq")
   assign(".Random.seed", S, envir = globalenv())
-  LRN2 <- suppressWarnings(LR_samp_dist(mdledit(mdl_h0, theta_fix, 1, 1, 1, FALSE),
+  LRN2 <- suppressWarnings(LR_samp_dist(mdledit(msim, theta_fix, 1, 1, 1, FALSE),
                                         2, 19, 100, NULL, h0c, h1c, pe, NULL))
   LRN2 <- LRN2[is.finite(LRN2)]
   p2m <- MCpval(unname(LRT_0), LRN2, "geq")
@@ -416,16 +418,19 @@ test_that("aBfix multivariate replays the stream with the (T+burnin) x q predraw
   theta_fix <- MSTest:::.theta_boundary_projection(mdl_h0$theta,
                                                    MSTest:::.mmc_boundary_blocks(mdl_h0))
   set.seed(91)
-  Nb <- ceiling(19 * 1.5) + 10; Teps <- mdl_h0$n + 0
+  # the model copy handed to the simulation: as many observations as y2b, and
+  # the boundary start (every path begins in the first regime)
+  msim <- mdl_h0; msim$n <- nrow(y2b); msim$sim_init_regime <- "first"
+  Nb <- ceiling(19 * 1.5) + 10; Teps <- nrow(y2b) + 0
   pe  <- lapply(seq_len(Nb), function(i) matrix(rnorm(Teps * 2), Teps, 2))
   psr <- matrix(runif(Teps * Nb), Teps, Nb)
   h0c <- mdl_h0$control
   h1c <- mdl_h1$control; h1c$init_theta_extra <- NULL; h1c$init_method <- "warmstart"
   S <- get(".Random.seed", envir = globalenv())
-  LRN1 <- suppressWarnings(LR_samp_dist(mdl_h0, 3, 19, 0, NULL, h0c, h1c, pe, psr))
+  LRN1 <- suppressWarnings(LR_samp_dist(msim, 3, 19, 0, NULL, h0c, h1c, pe, psr))
   p1m <- MCpval(unname(LRT_0), LRN1[is.finite(LRN1)], "geq")
   assign(".Random.seed", S, envir = globalenv())
-  LRN2 <- suppressWarnings(LR_samp_dist(mdledit(mdl_h0, as.numeric(theta_fix), 1, 2, 2, FALSE),
+  LRN2 <- suppressWarnings(LR_samp_dist(mdledit(msim, as.numeric(theta_fix), 1, 2, 2, FALSE),
                                         3, 19, 0, NULL, h0c, h1c, pe, psr))
   p2m <- MCpval(unname(LRT_0), LRN2[is.finite(LRN2)], "geq")
   seed_after_manual <- get(".Random.seed", envir = globalenv())

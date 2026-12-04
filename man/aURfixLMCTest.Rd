@@ -19,7 +19,7 @@ aURfixLMCTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{control}{List with test procedure options: \code{N}, \code{burnin},
 \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
-\code{transition_constraint_h0}, \code{transition_constraint_h1},
+\code{transition_constraint_h0}, \code{transition_constraint_h1}, \code{Z_burnin},
 \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
 with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
 \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s
@@ -34,7 +34,9 @@ List of class \code{aURfixLMCTest} with \code{mdl_h0},
   (their maximum; reject only if it is below the level), \code{LRN} and
   \code{LRN_fix} (the two simulated null distributions), \code{LRN_cv} and
   \code{LRN_fix_cv}, \code{theta_fix} (the unit-root-fixed parameter
-  vector), and \code{control}.
+  vector), \code{sim_n} and \code{sim_start} (the number of observations of
+  each simulated sample and the rule for the regime of its first date; see
+  \code{\link{LMCLRTest}}), and \code{control}.
 }
 \description{
 Runs the Local Monte Carlo likelihood ratio test of

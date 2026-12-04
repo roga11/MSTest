@@ -15,12 +15,25 @@ LMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{k1}{Number of regimes under alternative hypothesis. Must be greater than \code{k0}.}
 
-\item{Z}{Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix where T is the number of time observations and q is the number of exogenous variables.}
+\item{Z}{Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix with one row per observation of \code{Y}, where T is the number of time observations and qz is the number of exogenous variables.}
 
 \item{control}{List with test procedure options including: 
 \itemize{
   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
-  \item burnin: Number of simulated observations to remove from beginning. Default is \code{100}.
+  \item burnin: Number of extra observations generated before each simulated sample and then discarded, so that
+    the simulated series does not depend on its starting values. Default is \code{100}.
+  \item Z_burnin: String, \code{"mean"} (default) or \code{"first"}: where the regressors \code{Z} sit during the
+    burn-in of each simulated sample. With \code{"mean"} they sit at their mean over the dates used in the fit
+    (the regressor term is zero during the burn-in), which suits a general stationary regressor. With
+    \code{"first"} they are held at their value on the first date of the sample (the first row of \code{Z}),
+    which suits step dummies and other regressors that are constant at the start of the sample: given a burn-in
+    long enough for the series to settle, the simulated series is at its level for that value when the sample
+    starts. For a regressor that varies from date to date, \code{"first"} treats its first value as
+    permanent before the sample, which can start every simulated sample away from its typical level. The
+    setting applies to all columns of \code{Z}; with regressors of both kinds, \code{"mean"} is the safer
+    choice. It affects only how the simulated samples start, and has no effect without regressors, when
+    \code{p = 0}, or when \code{burnin = 0}. When samples are simulated at parameter values with autoregressive roots
+    at or above 1, \code{"first"} shifts their starting level by an amount that grows with the burn-in.
   \item converge_check: String or NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
   \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
@@ -57,6 +70,8 @@ List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
   \item LRN: A (\code{N x 1}) vector of test statistics from data simulated under the null hypothesis.
   \item pval: P-value of Local Monte Carlo Likelihood Ratio Test.
   \item LRN_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo simulated critical values (from vector \code{LRN}). These are not asymptotic critical values.
+  \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
+    the rule for the regime of its first date (\code{"stationary"}); see the section on simulated samples.
   \item control: List with test procedure options used.
 }
 }
@@ -66,6 +81,25 @@ test (LMC-LRT) proposed in Rodriguez-Rondon & Dufour (2026a). As discussed in
 their work, this test can be applied in very general settings and can be used 
 to compare varioous regimes under the null and under the alternative.
 }
+\section{Simulated samples}{
+ Each simulated sample is generated entirely from the null model at the parameter
+  value considered; no observed value of the series enters it. It has as many observations as the observed
+  sample, and both models are fitted to it exactly as they are fitted to the observed sample (with \code{p}
+  lags, a fit uses the first \code{p} values of the sample it is given as lags). Regressors \code{Z} are held
+  at their observed values. For a null with \code{k0 > 1} regimes, the regime of the first simulated date is
+  drawn from the stationary distribution of the transition matrix (the long-run share of time spent in each
+  regime; see \code{\link{limP}}), so the regimes are in their long-run proportions from the first date. The
+  first \code{p} values of each series are simple starting values (a mean plus an error), and the first
+  \code{burnin} values are discarded. The observed series is thus treated as a stretch of a process that
+  started long before the first date. Use a
+  larger \code{burnin} when the autoregressive coefficients are close to a unit root, since the series then
+  takes longer to settle. At a parameter value with an absorbing regime (a regime that is never left) the
+  stationary distribution puts all its weight on that regime, so the simulated paths stay in it. If the
+  transition matrix has several absorbing regimes the stationary distribution is not unique, and the one
+  returned by \code{limP} is used (equal weights on the absorbing regimes when each is a single regime). The returned \code{sim_n} and \code{sim_start} record
+  the length of the simulated samples and the start rule.
+}
+
 \section{Numerical policy for the LR statistic}{
  For nested models the LR statistic is non-negative by
 construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
@@ -77,7 +111,7 @@ magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood 
 the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 the test conservative. The regime variances are bounded away from zero
-  during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained.
+  during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 }
 
 \examples{

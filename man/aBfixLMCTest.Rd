@@ -27,8 +27,8 @@ component is a single fixed evaluation, not a search).}
 List of class \code{aBfixLMCTest} with the same structure as
   \code{\link{aURfixLMCTest}} (component p-values \code{pval_lmc},
   \code{pval_fix}, composition \code{pval}, the two null distributions, and
-  \code{theta_fix} -- here the boundary projection). \code{mdl_h0} is
-  returned in canonical regime order.
+  \code{theta_fix} -- here the boundary projection; \code{sim_start} is
+  \code{"first"}). \code{mdl_h0} is returned in canonical regime order.
 }
 \description{
 Runs the Local Monte Carlo likelihood ratio test of

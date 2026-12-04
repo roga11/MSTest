@@ -30,6 +30,10 @@ List with simulated vector autoregressive series and its DGP parameters.
 \description{
 This function simulates a Markov-switching VARX process.
 }
+\details{
+The regime of the first simulated date is drawn from the stationary distribution of the transition
+  matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
+}
 \examples{
 set.seed(1234)
 # Define DGP of MS VAR process
