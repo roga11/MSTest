@@ -750,6 +750,58 @@ List calcResid_MSVARXmdl(List mdl, List mu, int k){
    return(resid);
 }
 // ==============================================================================
+// Random starting values. Every regime mean and variance is drawn relative to
+// the one-regime fit of the same sample, in the units of the data:
+//   means       : mu_lin + INIT_MU_SD * L z, z standard normal, with
+//                 Sigma_lin = L L' (Cholesky); for one series this is
+//                 mu_lin + INIT_MU_SD * sd_lin * z;
+//   variances   : (autoregressive models, one series) sigma2_lin times a
+//                 uniform draw on [INIT_VAR_LO, INIT_VAR_HI];
+//   covariances : (hidden Markov and vector models) L (D D' + q I) L', with D
+//                 diagonal and entries uniform on [INIT_VAR_LO, INIT_VAR_HI].
+static const double INIT_MU_SD  = 3.0;
+static const double INIT_VAR_LO = 0.1;
+static const double INIT_VAR_HI = 2.0;
+
+// Lower Cholesky factor of the one-regime covariance; false if it is not
+// positive definite.
+bool init_chol(arma::mat& L, const arma::mat& sigma){
+  if (!sigma.is_finite()) return false;
+  return arma::chol(L, arma::symmatu(sigma), "lower");
+}
+
+// k x q matrix of starting means (rows are regimes).
+arma::mat init_mu_draw(const arma::vec& mu, const arma::mat& sigma, int k){
+  int q = mu.n_elem;
+  arma::mat repvec(k,1,arma::fill::ones);
+  arma::mat Zn(k,q,arma::fill::randn);
+  arma::mat L;
+  if (q > 1 && init_chol(L, sigma)){
+    return repvec*trans(mu) + INIT_MU_SD*(Zn*trans(L));
+  }
+  return repvec*trans(mu) + (repvec*trans(INIT_MU_SD*sqrt(sigma.diag())))%Zn;
+}
+
+// One starting covariance matrix.
+arma::mat init_sigma_draw(const arma::mat& sigma){
+  int q = sigma.n_rows;
+  int sigN = (q*(q+1))/2;
+  arma::vec u = arma::randu<arma::vec>(sigN);
+  arma::mat L;
+  if (init_chol(L, sigma)){
+    arma::vec e = covar_vech(arma::eye(q,q));
+    arma::mat D = covar_unvech((e*INIT_VAR_LO) + ((INIT_VAR_HI*e)-(e*INIT_VAR_LO))%u, q);
+    arma::mat W = D*trans(D) + q*arma::eye(q,q);
+    arma::mat LW = L*W;
+    return arma::symmatu(LW*trans(L));
+  }
+  arma::vec sv = covar_vech(sigma);
+  arma::mat M = covar_unvech((sv*INIT_VAR_LO) + ((INIT_VAR_HI*sv)-(sv*INIT_VAR_LO))%u, q);
+  arma::mat out = M*trans(M) + q*arma::eye(q,q);
+  return out;
+}
+
+// ==============================================================================
 //' @title Initial values for Hidden Markov model
 //' 
 //' @description This function generates a random parameter vector to be used as initial values for a Hidden Markov model.
@@ -785,22 +837,13 @@ arma::vec initVals_HMmdl(List mdl, int k){
   sigma_0.row(0) = trans(covar_vech(sigma));
   // initial values for mu around linear model mu when switch
   if (msmu==TRUE){
-    arma::mat repvec(k,1,arma::fill::ones);
-    mu_0 =   repvec*trans(mu) + (repvec*trans(3*sqrt(sigma.diag())))%arma::mat(k,q,arma::fill::randn);
+    mu_0 = init_mu_draw(mu, sigma, k);
   }
   //arma::vec mu_out = vectorise(trans(mu_0));
   // initial values for stdev around linear model stdev when switch
   if (msvar==TRUE){
-    arma::vec sigma_vec_tmp = covar_vech(sigma);
-    arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-    sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-    sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-    sigma_0.row(0) = trans(covar_vech(sig_mat_tmp));
-    for (int xk = 1; xk<k; xk++){
-      arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-      sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-      sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-      sigma_0.row(xk) = trans(covar_vech(sig_mat_tmp));
+    for (int xk = 0; xk<k; xk++){
+      sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
     }
   }
   arma::vec sigma_out = vectorise(trans(sigma_0));
@@ -853,11 +896,12 @@ arma::vec initVals_MSARmdl(List mdl, int k){
   sig_0(0) = pow(stdev,2.0);
   // initial values for mu around linear model mu when switch
   if (msmu==TRUE){
-    mu_0 = mu + (3*stdev)*arma::randn<arma::vec>(k);
+    mu_0 = mu + (INIT_MU_SD*stdev)*arma::randn<arma::vec>(k);
   }
   // initial values for stdev around linear model stdev when switch
   if (msvar==TRUE){
-    sig_0 = (stdev*0.1) + ((2*stdev)-(stdev*0.1))*arma::randu<arma::vec>(k);
+    double var_lin = pow(stdev,2.0);
+    sig_0 = (var_lin*INIT_VAR_LO) + ((INIT_VAR_HI*var_lin)-(var_lin*INIT_VAR_LO))*arma::randu<arma::vec>(k);
   }
   // create vector for initial values
   arma::vec theta_0 = join_vert(mu_0, phi);
@@ -905,11 +949,12 @@ arma::vec initVals_MSARXmdl(List mdl, int k){
   sig_0(0) = pow(stdev,2.0);
   // initial values for mu around linear model mu when switch
   if (msmu==TRUE){
-    mu_0 = mu + (3*stdev)*arma::randn<arma::vec>(k);
+    mu_0 = mu + (INIT_MU_SD*stdev)*arma::randn<arma::vec>(k);
   }
   // initial values for stdev around linear model stdev when switch
   if (msvar==TRUE){
-    sig_0 = (stdev*0.1) + ((2*stdev)-(stdev*0.1))*arma::randu<arma::vec>(k);
+    double var_lin = pow(stdev,2.0);
+    sig_0 = (var_lin*INIT_VAR_LO) + ((INIT_VAR_HI*var_lin)-(var_lin*INIT_VAR_LO))*arma::randu<arma::vec>(k);
   }
   // create vector for initial values
   arma::vec theta_0 = join_vert(mu_0, phi);
@@ -957,22 +1002,13 @@ arma::vec initVals_MSVARmdl(List mdl, int k){
   sigma_0.row(0) = trans(covar_vech(sigma));
   // initial values for mu around linear model mu when switch
   if (msmu==TRUE){
-    arma::mat repvec(k,1,arma::fill::ones);
-    mu_0 =   repvec*trans(mu) + (repvec*trans(3*sqrt(sigma.diag())))%arma::mat(k,q,arma::fill::randn);
+    mu_0 = init_mu_draw(mu, sigma, k);
   }
   arma::vec mu_out = vectorise(trans(mu_0));
   // initial values for stdev around linear model stdev when switch
   if (msvar==TRUE){
-    arma::vec sigma_vec_tmp = covar_vech(sigma);
-    arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-    sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-    sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-    sigma_0.row(0) = trans(covar_vech(sig_mat_tmp));
-    for (int xk = 1; xk<k; xk++){
-      arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-      sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-      sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-      sigma_0.row(xk) = trans(covar_vech(sig_mat_tmp));
+    for (int xk = 0; xk<k; xk++){
+      sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
     }
   }
   arma::vec sigma_out = vectorise(trans(sigma_0));
@@ -1023,22 +1059,13 @@ arma::vec initVals_MSVARXmdl(List mdl, int k){
   sigma_0.row(0) = trans(covar_vech(sigma));
   // initial values for mu around linear model mu when switch
   if (msmu==TRUE){
-    arma::mat repvec(k,1,arma::fill::ones);
-    mu_0 =   repvec*trans(mu) + (repvec*trans(3*sqrt(sigma.diag())))%arma::mat(k,q,arma::fill::randn);
+    mu_0 = init_mu_draw(mu, sigma, k);
   }
   arma::vec mu_out = vectorise(trans(mu_0));
   // initial values for stdev around linear model stdev when switch
   if (msvar==TRUE){
-    arma::vec sigma_vec_tmp = covar_vech(sigma);
-    arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-    sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-    sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-    sigma_0.row(0) = trans(covar_vech(sig_mat_tmp));
-    for (int xk = 1; xk<k; xk++){
-      arma::mat sig_mat_tmp = covar_unvech((sigma_vec_tmp*0.1) + ((2.0*sigma_vec_tmp)-(sigma_vec_tmp*0.1))%arma::randu<arma::vec>(sigN), q);
-      sig_mat_tmp = sig_mat_tmp*trans(sig_mat_tmp);
-      sig_mat_tmp = sig_mat_tmp + q*arma::speye(q,q);
-      sigma_0.row(xk) = trans(covar_vech(sig_mat_tmp));
+    for (int xk = 0; xk<k; xk++){
+      sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
     }
   }
   arma::vec sigma_out = vectorise(trans(sigma_0));
@@ -3728,7 +3755,7 @@ List ExpectationM_MSVARXmdl(arma::vec theta, List mdl, int k){
 double get_sigma_floor(List mdl){
   if (mdl.containsElementNamed("sigma_floor")){
     Rcpp::RObject sf = mdl["sigma_floor"];
-    if (!sf.isNULL()){
+    if (!sf.isNULL() && Rf_isNumeric(sf) && Rf_length(sf) == 1){
       double val = Rcpp::as<double>(sf);
       if (std::isfinite(val) && val > 0.0) return val;
     }
@@ -3736,30 +3763,92 @@ double get_sigma_floor(List mdl){
   return 0.0;
 }
 
-// Floor a covariance matrix at sig_floor*I by eigenvalue clipping. This is the
-// EXACT maximizer of the M-step objective over {Sigma : Sigma >= sig_floor*I}
-// (the objective is orthogonally invariant and separates over the eigenvalues),
-// not a ridge-type approximation.
-arma::mat floor_cov(arma::mat S, double sig_floor){
-  if (sig_floor <= 0.0) return S;
-  arma::vec eigval;
-  arma::mat eigvec;
-  arma::mat S_sym = arma::symmatu(S);
-  if (!arma::eig_sym(eigval, eigvec, S_sym)) return S;   // keep as-is on failure
-  if (eigval.min() >= sig_floor) return S;               // constraint slack
-  eigval = arma::clamp(eigval, sig_floor, arma::datum::inf);
-  return arma::symmatu(eigvec * arma::diagmat(eigval) * trans(eigvec));
+// The variance constraint of one dataset, as set by the R constructors in the
+// model-list entry 'sigma_con' (see .sigma_constraint() in R):
+//   rel = false: the eigenvalues of a regime covariance matrix (the variance
+//                itself when q = 1) are kept in [lo, hi];
+//   rel = true : with Sigma_lin = L L' the covariance of the one-regime fit,
+//                the eigenvalues of L^{-1} Sigma L^{-T} are kept in [lo, hi],
+//                i.e. lo Sigma_lin <= Sigma <= hi Sigma_lin in the positive
+//                semidefinite order. This set does not depend on the units of
+//                the series.
+// lo = 0 means no floor and hi = infinity no ceiling. A model list without
+// 'sigma_con' is read through its scalar 'sigma_floor'.
+struct SigCon {
+  double lo;
+  double hi;
+  bool rel;
+  arma::mat L;
+};
+
+SigCon get_sigma_con(List mdl){
+  SigCon c;
+  c.lo = 0.0; c.hi = arma::datum::inf; c.rel = false;
+  if (mdl.containsElementNamed("sigma_con")){
+    Rcpp::RObject sc = mdl["sigma_con"];
+    if (!sc.isNULL()){
+      List scl(sc);
+      double lo = Rcpp::as<double>(scl["lo"]);
+      double hi = Rcpp::as<double>(scl["hi"]);
+      if (std::isfinite(lo) && lo > 0.0) c.lo = lo;
+      if (hi > 0.0 && !std::isnan(hi)) c.hi = hi;
+      if (Rcpp::as<bool>(scl["rel"])){
+        c.rel = true;
+        c.L = Rcpp::as<arma::mat>(scl["L"]);
+      }
+      return c;
+    }
+  }
+  c.lo = get_sigma_floor(mdl);
+  return c;
 }
 
-// Apply the floor to the multivariate M-step output, keeping the per-regime List
-// 'sigma' and the vech-stacked vector 'sigma_out' consistent.
-void apply_sigma_floor_mv(List& sigma, arma::vec& sigma_out, double sig_floor,
-                          int q, int k, bool msvar){
-  if (sig_floor <= 0.0) return;
+// Keep a covariance matrix inside the variance constraint by clipping
+// eigenvalues: those of S itself (rel = false), or those of
+// W = L^{-1} S L^{-T} (rel = true), after which Sigma = L W* L'. In both cases
+// this is the exact maximizer of the M-step objective
+// -(n/2) [log det Sigma + tr(Sigma^{-1} S)] over the constrained set (the
+// objective is orthogonally invariant in the clipped coordinates and separates
+// over the eigenvalues), so the EM iteration still increases the constrained
+// likelihood. S is returned unchanged when no eigenvalue is outside [lo, hi].
+// If the eigenvalue decomposition fails, 'prev' (the covariance of the
+// previous iterate, which satisfies the constraint) is returned when supplied.
+arma::mat clip_cov(arma::mat S, const SigCon& c, const arma::mat* prev){
+  if (c.lo <= 0.0 && !std::isfinite(c.hi)) return S;
+  arma::vec eigval;
+  arma::mat eigvec;
+  if (!c.rel){
+    arma::mat S_sym = arma::symmatu(S);
+    if (!arma::eig_sym(eigval, eigvec, S_sym)) return (prev != NULL) ? *prev : S;
+    if (eigval.min() >= c.lo && eigval.max() <= c.hi) return S;   // constraint slack
+    eigval = arma::clamp(eigval, c.lo, c.hi);
+    return arma::symmatu(eigvec * arma::diagmat(eigval) * trans(eigvec));
+  }
+  arma::mat W;
+  arma::mat S_sym = arma::symmatu(S);
+  bool ok = arma::solve(W, arma::trimatl(c.L), S_sym);
+  arma::mat W2;
+  if (ok) ok = arma::solve(W2, arma::trimatl(c.L), trans(W));
+  if (ok) ok = W2.is_finite();
+  if (ok) ok = arma::eig_sym(eigval, eigvec, arma::symmatu(W2));
+  if (!ok) return (prev != NULL) ? *prev : S;
+  if (eigval.min() >= c.lo && eigval.max() <= c.hi) return S;     // constraint slack
+  eigval = arma::clamp(eigval, c.lo, c.hi);
+  arma::mat LV = c.L * eigvec;
+  return arma::symmatu(LV * arma::diagmat(eigval) * trans(LV));
+}
+
+// Apply the constraint to the multivariate M-step output, keeping the
+// per-regime List 'sigma' and the vech-stacked vector 'sigma_out' consistent.
+// 'prev' holds the regime covariance matrices of the previous iterate.
+void apply_sigma_con_mv(List& sigma, arma::vec& sigma_out, const SigCon& c,
+                        int q, int k, bool msvar, List prev){
+  if (c.lo <= 0.0 && !std::isfinite(c.hi)) return;
   int sigN = (q*(q+1))/2;
   int nblk = (msvar ? k : 1);
   for (int xb = 0; xb < nblk; xb++){
-    arma::mat S_f = floor_cov(as<arma::mat>(sigma[xb]), sig_floor);
+    arma::mat prev_m = as<arma::mat>(prev[xb]);
+    arma::mat S_f = clip_cov(as<arma::mat>(sigma[xb]), c, &prev_m);
     sigma_out.subvec(xb*sigN, (xb+1)*sigN - 1) = covar_vech(S_f);
     if (msvar){
       sigma[xb] = S_f;
@@ -3769,14 +3858,14 @@ void apply_sigma_floor_mv(List& sigma, arma::vec& sigma_out, double sig_floor,
   }
 }
 
-// Project the sigma block of a STARTING value onto the variance floor, so the EM
+// Project the sigma block of a STARTING value onto the variance constraint, so the EM
 // iteration begins from a feasible point (monotone ascent of the constrained
 // likelihood then holds from the first iteration). Layout-agnostic: in every
 // model class the sigma block sits immediately before the k*k transition
 // probabilities at the end of theta.
 arma::vec project_theta_sigma_floor(arma::vec theta_0, List mdl, int k){
-  double sig_floor = get_sigma_floor(mdl);
-  if (sig_floor <= 0.0) return theta_0;
+  SigCon con = get_sigma_con(mdl);
+  if (con.lo <= 0.0 && !std::isfinite(con.hi)) return theta_0;
   int q = mdl.containsElementNamed("q") ? Rcpp::as<int>(mdl["q"]) : 1;
   bool msvar = mdl.containsElementNamed("msvar") ? Rcpp::as<bool>(mdl["msvar"]) : true;
   int sigN = (q*(q+1))/2;
@@ -3787,11 +3876,11 @@ arma::vec project_theta_sigma_floor(arma::vec theta_0, List mdl, int k){
   int start = end - len + 1;
   if (start < 0 || end >= n || end < start) return theta_0;   // unexpected layout: leave as-is
   if (q == 1){
-    theta_0.subvec(start, end) = arma::clamp(theta_0.subvec(start, end), sig_floor, arma::datum::inf);
+    theta_0.subvec(start, end) = arma::clamp(theta_0.subvec(start, end), con.lo, con.hi);
   }else{
     for (int xb = 0; xb < nblk; xb++){
       int s0 = start + xb*sigN;
-      arma::mat S_f = floor_cov(covar_unvech(theta_0.subvec(s0, s0 + sigN - 1), q), sig_floor);
+      arma::mat S_f = clip_cov(covar_unvech(theta_0.subvec(s0, s0 + sigN - 1), q), con, NULL);
       theta_0.subvec(s0, s0 + sigN - 1) = covar_vech(S_f);
     }
   }
@@ -4201,8 +4290,8 @@ List EMaximization_HMmdl(arma::vec theta, List mdl, List MSloglik_output, int k)
     }
     sigma_out = covar_vech(sigma_m_tmp);
   }
-  // ----- Apply the EM regime-variance floor (constrained ML; see get_sigma_floor)
-  apply_sigma_floor_mv(sigma, sigma_out, get_sigma_floor(mdl), q, k, msvar);
+  // ----- Apply the variance constraint (constrained ML; see clip_cov)
+  apply_sigma_con_mv(sigma, sigma_out, get_sigma_con(mdl), q, k, msvar, sig);
   // ----- Compute model residuals 
   arma::mat residuals(Tsize, q, arma::fill::zeros); 
   for (int xk = 0; xk<k;xk++){
@@ -4452,12 +4541,12 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
   }
   residuals = arma::sum(residuals,1);
   // --------------- Organize output
-  // ----- Apply the EM regime-variance floor (constrained ML; see get_sigma_floor).
-  // Univariate: clipping the variance update at the floor is the exact
+  // ----- Apply the variance constraint (constrained ML; see get_sigma_con).
+  // Univariate: clipping the variance update at the bounds is the exact
   // constrained M-step maximizer (the M-step objective is unimodal in sigma^2).
   {
-    double sig_floor_uv = get_sigma_floor(mdl);
-    if (sig_floor_uv > 0.0) sigma = arma::clamp(sigma, sig_floor_uv, arma::datum::inf);
+    SigCon con_uv = get_sigma_con(mdl);
+    if (con_uv.lo > 0.0 || std::isfinite(con_uv.hi)) sigma = arma::clamp(sigma, con_uv.lo, con_uv.hi);
   }
   // ----- Produce new theta vector
   arma::vec theta_new = join_vert(mu, phi_new);
@@ -4721,12 +4810,12 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
   }
   residuals = arma::sum(residuals,1);
   // --------------- Organize output
-  // ----- Apply the EM regime-variance floor (constrained ML; see get_sigma_floor).
-  // Univariate: clipping the variance update at the floor is the exact
+  // ----- Apply the variance constraint (constrained ML; see get_sigma_con).
+  // Univariate: clipping the variance update at the bounds is the exact
   // constrained M-step maximizer (the M-step objective is unimodal in sigma^2).
   {
-    double sig_floor_uv = get_sigma_floor(mdl);
-    if (sig_floor_uv > 0.0) sigma = arma::clamp(sigma, sig_floor_uv, arma::datum::inf);
+    SigCon con_uv = get_sigma_con(mdl);
+    if (con_uv.lo > 0.0 || std::isfinite(con_uv.hi)) sigma = arma::clamp(sigma, con_uv.lo, con_uv.hi);
   }
   // ----- Produce new theta vector
   arma::vec theta_new = join_vert(mu, phi_new);
@@ -5002,8 +5091,8 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
     }
     sigma_out = covar_vech(sigma_m_tmp);
   }
-  // ----- Apply the EM regime-variance floor (constrained ML; see get_sigma_floor)
-  apply_sigma_floor_mv(sigma, sigma_out, get_sigma_floor(mdl), q, k, msvar);
+  // ----- Apply the variance constraint (constrained ML; see clip_cov)
+  apply_sigma_con_mv(sigma, sigma_out, get_sigma_con(mdl), q, k, msvar, sig);
   // ----- Compute model residuals 
   arma::mat residuals(Tsize, q, arma::fill::zeros); 
   for (int xk = 0; xk<M;xk++){
@@ -5294,8 +5383,8 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
     }
     sigma_out = covar_vech(sigma_m_tmp);
   }
-  // ----- Apply the EM regime-variance floor (constrained ML; see get_sigma_floor)
-  apply_sigma_floor_mv(sigma, sigma_out, get_sigma_floor(mdl), q, k, msvar);
+  // ----- Apply the variance constraint (constrained ML; see clip_cov)
+  apply_sigma_con_mv(sigma, sigma_out, get_sigma_con(mdl), q, k, msvar, sig);
   // ----- Compute model residuals
   arma::mat residuals(Tsize, q, arma::fill::zeros);
   for (int xk = 0; xk<M;xk++){

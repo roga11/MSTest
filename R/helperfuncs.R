@@ -324,27 +324,33 @@ thetaSE <- function(mdl){
   ms    <- .se_is_ms(mdl)
   k     <- if (ms) mdl$k else 1L
   q     <- if (is.null(mdl$q)) 1L else mdl$q
-  # Variance floor: recomputed from theta with the stored floor value, so a
+  # Variance constraint: recomputed from theta with the stored constraint, so a
   # model whose parameters were edited (e.g. by mdledit()) is judged at its
-  # current values. A covariance matrix at the floor (one eigenvalue
-  # restriction) is held fixed as a whole block.
-  floor_val <- mdl$sigma_floor
+  # current values. A covariance matrix at the floor or at the ceiling (a
+  # restriction on some of its eigenvalues) is held fixed as a whole block,
+  # which is conservative.
+  sc <- mdl$sigma_con
+  if (is.null(sc) && isTRUE(mdl$sigma_floor > 0)){
+    sc <- list(lo = mdl$sigma_floor, hi = Inf, rel = FALSE, L = NULL)
+  }
   # Index vectors whose length differs from theta cannot be mapped to
   # parameters; such entries are then not checked.
   ok_ind <- function(v) !is.null(v) && length(v) == npar
-  if (isTRUE(floor_val > 0) && ok_ind(mdl$theta_sig_ind)){
+  if (!is.null(sc) && (isTRUE(sc$lo > 0) || is.finite(sc$hi)) && ok_ind(mdl$theta_sig_ind)){
     ind <- which(as.numeric(mdl$theta_sig_ind) == 1)
     bs  <- if (q > 1L) q * (q + 1L) / 2L else 1L
     if (length(ind) > 0L && length(ind) %% bs == 0L){
-      tol <- floor_val * (1 + 1e-6)
       for (b in seq_len(length(ind) / bs)){
         bp <- ind[((b - 1L) * bs + 1L):(b * bs)]
         v  <- th[bp]
-        at_floor <- if (bs == 1L) v <= tol else {
+        ev <- if (bs == 1L) v else {
           S <- covar_unvech(v, q)
-          min(eigen((S + t(S)) / 2, symmetric = TRUE, only.values = TRUE)$values) <= tol
+          if (isTRUE(sc$rel)) .sigma_whiten_eig(S, sc$L)
+          else eigen((S + t(S)) / 2, symmetric = TRUE, only.values = TRUE)$values
         }
-        if (isTRUE(at_floor)) fixed[bp] <- TRUE
+        at_bound <- (isTRUE(sc$lo > 0) && min(ev) <= sc$lo * (1 + 1e-6)) ||
+                    (is.finite(sc$hi) && max(ev) >= sc$hi * (1 - 1e-6))
+        if (isTRUE(at_bound)) fixed[bp] <- TRUE
       }
     }
   }
@@ -435,9 +441,11 @@ thetaSE <- function(mdl){
 #     data are located (see .se_mean_steps());
 #   - a covariance matrix keeps the default step unless an evaluation would not
 #     be positive definite (see .se_cov_steps()).
-# Other coordinates (autoregressive and regressor coefficients, variances) keep
-# the default relative step, which does not depend on the location of the data
-# and scales with their units.
+#   - an autoregressive or regressor coefficient keeps the default relative
+#     step unless that is below a minimum in the units of the coefficient (see
+#     .se_coef_steps()).
+# Variances keep the default relative step, which does not depend on the
+# location of the data and scales with their units.
 .se_zero_tol <- function() sqrt(.Machine$double.eps / 7e-7)
 
 # Step arguments for the means. The default relative step, 0.1 |mu|, depends on
@@ -474,6 +482,87 @@ thetaSE <- function(mdl){
     x <- abs(th[mu_pos[i]])
     if (!is.finite(x)) next
     if (x >= zt){ out$d[m] <- h / x }else{ out$d[m] <- 0; out$eps[m] <- h }
+  }
+  out
+}
+
+# Step arguments for autoregressive and regressor coefficients. The default
+# relative step, 0.1 |x|, becomes very small in absolute terms for a
+# coefficient close to zero, and the second difference of the log-likelihood is
+# then dominated by rounding error. The step is therefore not allowed below a
+# minimum expressed in the units of the coefficient:
+#   coefficient of lagged series j in the equation of series i: 1e-3 s_i / sd(y_j);
+#   coefficient of regressor m in the equation of series i:     1e-3 s_i / sd(z_m);
+# with s_i the error standard deviation of series i (as in .se_mean_steps()).
+# The minimum is about 1e-3 sqrt(n) standard errors of the coefficient. A
+# coefficient whose default step is larger keeps the default step. Coefficients
+# are stored equation by equation: for each series, its q p autoregressive
+# coefficients (lag by lag, the q series within a lag), and its regressor
+# coefficients. Without usable scales the default step is kept.
+.se_coef_steps <- function(mdl, pos, d, eps){
+  out <- list(d = d, eps = eps)
+  th <- as.numeric(mdl$theta)
+  npar <- length(th)
+  var_ind <- as.numeric(mdl$theta_var_ind)
+  if (length(var_ind) != npar) return(out)
+  q <- if (is.null(mdl$q)) 1L else as.integer(mdl$q)
+  var_val <- th[var_ind != 0]
+  if (length(var_val) == 0L || length(var_val) %% q != 0L) return(out)
+  v <- apply(matrix(var_val, ncol = q, byrow = TRUE), 2, min)
+  s_e <- ifelse(is.finite(v) & v > 0, sqrt(pmax(v, 0)), NA_real_)
+  zt <- .se_zero_tol()
+  set_min <- function(out, tpos, m){
+    for (i in seq_along(tpos)){
+      a <- match(tpos[i], pos)
+      if (is.na(a)) next
+      mi <- m[i]
+      x <- abs(th[tpos[i]])
+      if (!is.finite(mi) || mi <= 0 || !is.finite(x)) next
+      if (x >= zt){
+        if (mi > out$d[a] * x) out$d[a] <- mi / x
+      }else{
+        out$d[a] <- 0; out$eps[a] <- max(mi, 0.1 * x)
+      }
+    }
+    out
+  }
+  # ----- variance of one series below numDeriv's zero tolerance (data on a very
+  # small scale): the default step there is the fixed 1e-4, larger than the
+  # variance itself, and the log-likelihood cannot be evaluated; the step is
+  # made relative, 0.1 times the variance, as it is above the tolerance
+  if (q == 1L){
+    for (i in which(var_ind != 0)){
+      a <- match(i, pos)
+      x <- th[i]
+      if (!is.na(a) && is.finite(x) && x > 0 && x < zt){ out$d[a] <- 0; out$eps[a] <- 0.1 * x }
+    }
+  }
+  # ----- autoregressive coefficients
+  phi_ind <- as.numeric(mdl$theta_phi_ind)
+  if (length(phi_ind) == npar && any(phi_ind != 0) && !is.null(mdl$y)){
+    phi_pos <- which(phi_ind != 0)
+    s_y <- apply(as.matrix(mdl$y), 2, stats::sd)
+    p <- length(phi_pos) / (q * q)
+    if (length(s_y) == q && p >= 1 && p == round(p)){
+      n0  <- seq_along(phi_pos) - 1L
+      eq  <- n0 %/% (q * p) + 1L
+      lag_series <- (n0 %% (q * p)) %% q + 1L
+      out <- set_min(out, phi_pos, 1e-3 * s_e[eq] / s_y[lag_series])
+    }
+  }
+  # ----- regressor coefficients
+  x_ind <- as.numeric(mdl$theta_x_ind)
+  Z <- if (!is.null(mdl$Z)) mdl$Z else mdl$control$Z
+  if (length(x_ind) == npar && any(x_ind != 0) && !is.null(Z)){
+    x_pos <- which(x_ind != 0)
+    s_z <- apply(as.matrix(Z), 2, stats::sd)
+    qz <- length(s_z)
+    if (qz >= 1L && length(x_pos) == qz * q){
+      n0 <- seq_along(x_pos) - 1L
+      eq <- n0 %/% qz + 1L
+      zm <- n0 %% qz + 1L
+      out <- set_min(out, x_pos, 1e-3 * s_e[eq] / s_z[zm])
+    }
   }
   out
 }
@@ -560,6 +649,7 @@ thetaSE <- function(mdl){
     }
   }
   st <- .se_mean_steps(mdl, seq_len(npar), d, eps)
+  st <- .se_coef_steps(mdl, seq_len(npar), st$d, st$eps)
   .se_cov_steps(mdl, seq_len(npar), st$d, st$eps)
 }
 
@@ -574,6 +664,7 @@ thetaSE <- function(mdl){
   th  <- as.numeric(mdl$theta)
   nf  <- length(map$free_theta)
   st  <- .se_mean_steps(mdl, map$free_theta, rep(0.1, nf), rep(1e-4, nf))
+  st  <- .se_coef_steps(mdl, map$free_theta, st$d, st$eps)
   st  <- .se_cov_steps(mdl, map$free_theta, st$d, st$eps)
   if (!.se_is_ms(mdl)) return(st)
   npar <- length(th); k <- mdl$k
@@ -658,6 +749,32 @@ thetaSE <- function(mdl){
   sum(crossprod(inv$null_basis, w)^2) / nw <= tol
 }
 
+# For every element of theta that belongs to a covariance block: +1 when the
+# block is at the variance floor (or at no bound), -1 when it is at the ceiling
+# only, 0 when both bounds bind. Other elements are +1.
+.se_var_bound_dir <- function(mdl){
+  th <- as.numeric(mdl$theta); npar <- length(th)
+  out <- rep(1, npar)
+  sc <- mdl$sigma_con
+  if (is.null(sc) || !is.finite(sc$hi) || is.null(mdl$theta_sig_ind) || length(mdl$theta_sig_ind) != npar) return(out)
+  q   <- if (is.null(mdl$q)) 1L else mdl$q
+  ind <- which(as.numeric(mdl$theta_sig_ind) == 1)
+  bs  <- if (q > 1L) q * (q + 1L) / 2L else 1L
+  if (length(ind) == 0L || length(ind) %% bs != 0L) return(out)
+  for (b in seq_len(length(ind) / bs)){
+    bp <- ind[((b - 1L) * bs + 1L):(b * bs)]
+    ev <- if (bs == 1L) th[bp] else {
+      S <- covar_unvech(th[bp], q)
+      if (isTRUE(sc$rel)) .sigma_whiten_eig(S, sc$L)
+      else eigen((S + t(S)) / 2, symmetric = TRUE, only.values = TRUE)$values
+    }
+    lo_b <- isTRUE(sc$lo > 0) && min(ev) <= sc$lo * (1 + 1e-6)
+    hi_b <- max(ev) >= sc$hi * (1 - 1e-6)
+    if (hi_b) out[bp] <- if (lo_b) 0 else -1
+  }
+  out
+}
+
 # A parameter held at a bound should have the likelihood falling as it moves
 # into the interior. Returns the positions (in theta) of fixed parameters for
 # which the likelihood RISES into the interior: the reported point is then not
@@ -677,6 +794,10 @@ thetaSE <- function(mdl){
   var_ind <- ind_pos(mdl$theta_var_ind)
   phi_ind <- ind_pos(mdl$theta_phi_ind)
   try_pt <- function(tn) tryCatch(ll_fn(tn), error = function(e) NA_real_)
+  # Direction into the interior for a variance held at a bound: upward at the
+  # floor, downward at the ceiling; not checked when both bounds bind in the
+  # same covariance matrix.
+  var_dir <- .se_var_bound_dir(mdl)
   for (i in which(fixed)){
     tn <- th
     if (i >= P_start){
@@ -687,7 +808,9 @@ thetaSE <- function(mdl){
       h <- min(1e-4, 0.25 * th[big])
       tn[i] <- th[i] + h; tn[big] <- th[big] - h
     }else if (i %in% var_ind){
-      tn[i] <- th[i] * (1 + 1e-4)
+      dir_i <- if (length(var_dir) == npar) var_dir[i] else 1
+      if (dir_i == 0) next
+      tn[i] <- th[i] * (1 + dir_i * 1e-4)
     }else if (i %in% phi_ind){
       if (i != phi_ind[1]) next
       tn[phi_ind] <- th[phi_ind] * (1 - 1e-4)
@@ -941,6 +1064,7 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
   out$pinf <- .canon_permute_field(mdl$pinf, perm, "rows")   # (k x 1) matrix on every real fit -- kept that way, not flattened
   out$St   <- mdl$St[, perm, drop = FALSE]
   if (!is.null(mdl$sigma_floor_binding)) out$sigma_floor_binding <- as.logical(mdl$sigma_floor_binding)[perm]
+  if (!is.null(mdl$sigma_ceiling_binding)) out$sigma_ceiling_binding <- as.logical(mdl$sigma_ceiling_binding)[perm]
   if (!is.null(mdl$regime_empty)) out$regime_empty <- as.logical(mdl$regime_empty)[perm]
   if (!is.null(mdl$P_constraint_binding)) out$P_constraint_binding <- mdl$P_constraint_binding[perm, perm, drop = FALSE]
   if (!is.null(mdl$se_fixed)) out$se_fixed <- as.logical(mdl$se_fixed)[theta_idx]
@@ -1401,6 +1525,47 @@ interMSVARmdl <- function(mdl){
   as.vector(Pm)
 }
 
+# Variances after an MLE fit with a variance constraint. The optimizer meets
+# its limits only to a tolerance, so a variance at a bound can come back
+# slightly above or below it. A variance (an eigenvalue of the covariance
+# matrix in the coordinates of the constraint) within relative 'tol' of a bound
+# (on either side) is set exactly to it, so the fit is recognized as being at the bound, which
+# the standard errors rely on. In every model class the variance block sits
+# immediately before the k*k transition probabilities at the end of theta.
+.mle_snap_var_bound <- function(par, k, q, msvar, sc, tol = 1e-5){
+  if (is.null(sc) || !(isTRUE(sc$lo > 0) || is.finite(sc$hi))) return(par)
+  n <- length(par); Nsig <- q * (q + 1L) / 2L
+  nblk <- if (isTRUE(msvar)) k else 1L
+  start <- n - k * k - Nsig * nblk + 1L
+  if (start < 1L) return(par)
+  # only values within the tolerance of a bound are moved; a larger violation
+  # is left as the optimizer returned it
+  snap <- function(ev){
+    if (isTRUE(sc$lo > 0)) ev[abs(ev - sc$lo) <= tol * sc$lo] <- sc$lo
+    if (is.finite(sc$hi)) ev[abs(ev - sc$hi) <= tol * sc$hi] <- sc$hi
+    ev
+  }
+  for (b in seq_len(nblk)){
+    idx <- (start + (b - 1L) * Nsig):(start + b * Nsig - 1L)
+    if (any(!is.finite(par[idx]))) next
+    if (q == 1L){
+      par[idx] <- snap(par[idx])
+    }else{
+      S <- covar_unvech(par[idx], q); S <- (S + t(S)) / 2
+      rel <- isTRUE(sc$rel)
+      W <- if (rel) forwardsolve(sc$L, t(forwardsolve(sc$L, S))) else S
+      e <- eigen((W + t(W)) / 2, symmetric = TRUE)
+      ev <- snap(e$values)
+      if (any(ev != e$values)){
+        Wn <- e$vectors %*% (ev * t(e$vectors))
+        Sn <- if (rel) sc$L %*% Wn %*% t(sc$L) else Wn
+        par[idx] <- as.numeric(covar_vech((Sn + t(Sn)) / 2))
+      }
+    }
+  }
+  par
+}
+
 #' @title Hidden Markov model maximum likelihood estimation
 #'
 #' @description This function computes estimate a Hidden Markov model using MLE.
@@ -1464,20 +1629,14 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       # selector must skip betaZ and cover the full theta length (a short logical
       # mask would be recycled by R into the P block)
       sig <- theta[c(rep(0, q + q*(k-1)*msmu + length(betaZ)), rep(1, Nsig + Nsig*(k-1)*msvar), rep(0, k*k))==1]
-      if (msvar==TRUE){
-        for (xk in  1:k){
-          sig_tmp <- sig[(Nsig*(xk-1)+1):(Nsig*(xk-1)+Nsig)]
-          sigma <- covar_unvech(sig_tmp, q)
-          eigen_vals <- c(eigen_vals,eigen(sigma)[[1]])
-        } 
+      mats <- if (msvar==TRUE){
+        lapply(1:k, function(xk) covar_unvech(sig[(Nsig*(xk-1)+1):(Nsig*(xk-1)+Nsig)], q))
       }else{
-        sigma <- covar_unvech(sig, q)
-        eigen_vals <- c(eigen_vals,eigen(sigma)[[1]])
+        list(covar_unvech(sig, q))
       }
-      # relative floor: smallest eigenvalue >= c * tr(Sigma_lin)/q, the same
-      # anchoring as em_variance_constraint (var_k1 is the one-regime fit covariance)
-      sig_floor <- mle_variance_constraint * sum(diag(as.matrix(var_k1)))/q
-      ineq_constraint = c(eigen_vals - sig_floor, ineq_constraint)
+      # variance constraint of the sample (floor, and ceiling when one is set);
+      # var_k1 is the covariance of the one-regime fit
+      ineq_constraint = c(.mle_var_ineq(mats, var_k1, mle_variance_constraint, mdl_in$sigma_con, q), ineq_constraint)
     }
     return(-ineq_constraint)
   }
@@ -1532,6 +1691,8 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   # with a transition bound, entries the optimizer left at the bound (to its
   # tolerance) are set exactly to it
   if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
+  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
+                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
   output <- tryCatch(ExpectationM_HMmdl(par_use, mdl_in, k), error=function(e) NULL)
   if (is.null(output)) return(NULL)
   output$iterations <- res$iter
@@ -1617,8 +1778,13 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     }
     if (mle_variance_constraint>=0){
       # variances (lower bound is 1% of single regime variance)
-      vars <- theta[c(rep(0, 1+(k-1)*msmu+p+length(betaZ)), rep(1, 1 + (k-1)*msvar), rep(0, k*k))==1] - c(mle_variance_constraint*var_k1)
+      vars_th <- theta[c(rep(0, 1+(k-1)*msmu+p+length(betaZ)), rep(1, 1 + (k-1)*msvar), rep(0, k*k))==1]
+      vars <- vars_th - c(mle_variance_constraint*var_k1)
       ineq_constraint <- c(vars, ineq_constraint)
+      # variance ceiling, when one is set
+      if (is.finite(K_upp <- if (is.null(mdl_in$sigma_con)) Inf else mdl_in$sigma_con$K)){
+        ineq_constraint <- c(c(K_upp*var_k1) - vars_th, ineq_constraint)
+      }
     }
     return(-ineq_constraint)
   }
@@ -1682,6 +1848,8 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   # with a transition bound, entries the optimizer left at the bound (to its
   # tolerance) are set exactly to it
   if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
+  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
+                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
   # With a stationarity margin, slsqp satisfies the root constraint only to
   # its tolerance, so a binding fit can sit a few 1e-9 outside the margin;
   # project the autoregressive block onto it (exact clip at p = 1, root
@@ -1786,20 +1954,14 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       # eigen values of covariance matrices
       eigen_vals <- c()
       sig <- theta[c(rep(0, q + q*(k-1)*msmu + phi_len + length(betaZ)), rep(1, Nsig + Nsig*(k-1)*msvar), rep(0, k*k))==1]
-      if (msvar==TRUE){
-        for (xk in  1:k){
-          sig_tmp <- sig[(Nsig*(xk-1)+1):(Nsig*(xk-1)+Nsig)]
-          sigma <- covar_unvech(sig_tmp, q)
-          eigen_vals <- c(eigen_vals,eigen(sigma)[[1]])
-        } 
+      mats <- if (msvar==TRUE){
+        lapply(1:k, function(xk) covar_unvech(sig[(Nsig*(xk-1)+1):(Nsig*(xk-1)+Nsig)], q))
       }else{
-        sigma <- covar_unvech(sig, q)
-        eigen_vals <- c(eigen_vals,eigen(sigma)[[1]])
+        list(covar_unvech(sig, q))
       }
-      # relative floor: smallest eigenvalue >= c * tr(Sigma_lin)/q, the same
-      # anchoring as em_variance_constraint (var_k1 is the one-regime fit covariance)
-      sig_floor <- mle_variance_constraint * sum(diag(as.matrix(var_k1)))/q
-      ineq_constraint = c(eigen_vals - sig_floor, ineq_constraint)
+      # variance constraint of the sample (floor, and ceiling when one is set);
+      # var_k1 is the covariance of the one-regime fit
+      ineq_constraint = c(.mle_var_ineq(mats, var_k1, mle_variance_constraint, mdl_in$sigma_con, q), ineq_constraint)
     }
     return(-ineq_constraint)
   }
@@ -1863,6 +2025,8 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   # with a transition bound, entries the optimizer left at the bound (to its
   # tolerance) are set exactly to it
   if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
+  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
+                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
   if (length(mdl_in$betaZ)>0){
     output <- tryCatch(ExpectationM_MSVARXmdl(par_use, mdl_in, k), error=function(e) NULL)
   }else{
@@ -2086,19 +2250,222 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   as.vector(colSums(St) < 1e-6 * nrow(St))
 }
 
-# Per-regime indicator of whether the fitted variance (min eigenvalue for
-# covariance matrices) sits at the floor (within relative tolerance 1e-6).
-.sigma_floor_binding <- function(sigma, floor_val){
+# ---------------------------------------------------------------------------- #
+# Variance constraint (floor and optional ceiling on the regime variances)
+# ---------------------------------------------------------------------------- #
+# Names. The floor constant is set by the model control 'variance_constraint'
+# for both estimation methods; 'em_variance_constraint' and
+# 'mle_variance_constraint' are its earlier names, one per method, and remain
+# accepted. 'stated' are the names the caller supplied. The floor is the value
+# of the new name when it is supplied (it may not disagree with the earlier
+# name of the method in use), otherwise the value of the earlier name of the
+# method in use. The resolved value is stored under all three names, so a model
+# refitted from its stored control, with either method, uses the same floor. A
+# negative earlier name (no floor under EM; no restriction at all under MLE,
+# as in earlier versions) is honoured under that name only.
+# The floor may not exceed 1 and the ceiling ('variance_constraint_upp') may not
+# be below 1: either would exclude the one-regime model (whose variance is 1
+# times the reference), and the hypotheses of a test of the number of regimes
+# would no longer be nested.
+.resolve_variance_constraint <- function(con, stated, fn_name){
+  num1 <- function(v) is.numeric(v) && length(v) == 1L && is.finite(v)
+  old <- if (identical(con[["method"]], "MLE")) "mle_variance_constraint" else "em_variance_constraint"
+  for (nm in c("em_variance_constraint", "mle_variance_constraint")){
+    if (nm %in% stated && !num1(con[[nm]])){
+      stop(fn_name, ": '", nm, "' must be a single number.", call. = FALSE)
+    }
+  }
+  has_new <- "variance_constraint" %in% stated && !is.null(con[["variance_constraint"]])
+  used <- if (has_new) "variance_constraint" else old
+  if (has_new){
+    v <- con[["variance_constraint"]]
+    if (!num1(v) || v < 0){
+      stop(fn_name, ": 'variance_constraint' must be a single non-negative number (0 for no floor).", call. = FALSE)
+    }
+    if (old %in% stated && !isTRUE(all.equal(as.numeric(con[[old]]), as.numeric(v)))){
+      stop(fn_name, ": 'variance_constraint' (", format(v), ") and '", old, "' (", format(con[[old]]),
+           ") are two names for the same floor and were given different values; supply one of them ",
+           "(the control stored in a fitted model holds every name: when reusing it, change all of them or remove the others).",
+           call. = FALSE)
+    }
+  }else{
+    v <- con[[old]]
+  }
+  if (num1(v) && v >= 0){
+    # one floor for both methods, stored under every name, so the stored
+    # control can be reused with either method
+    con[["variance_constraint"]]     <- v
+    con[["em_variance_constraint"]]  <- v
+    con[["mle_variance_constraint"]] <- v
+  }else{
+    con["variance_constraint"] <- list(NULL)
+  }
+  cval <- con[["variance_constraint"]]
+  if (!is.null(cval) && cval > 1){
+    stop(fn_name, ": the variance floor ('", used, "' = ", format(cval), ") must be at most 1 ",
+         "(it is normally far below 1; the default is 0.01). The floor is a multiple of the variance of the ",
+         "one-regime model, and a value above 1 would exclude that model.", call. = FALSE)
+  }
+  rule <- con[["variance_constraint_rule"]]
+  if (!(is.character(rule) && length(rule) == 1L && rule %in% c("relative", "trace"))){
+    stop(fn_name, ": 'variance_constraint_rule' must be \"relative\" or \"trace\".", call. = FALSE)
+  }
+  K <- con[["variance_constraint_upp"]]
+  if (!is.null(K)){
+    if (!(is.numeric(K) && length(K) == 1L && !is.na(K) && K > 0)){
+      stop(fn_name, ": 'variance_constraint_upp' must be a single positive number, or NULL for no ceiling.", call. = FALSE)
+    }
+    if (is.infinite(K)){
+      con["variance_constraint_upp"] <- list(NULL)
+    }else{
+      if (K < 1){
+        stop(fn_name, ": the variance ceiling ('variance_constraint_upp' = ", format(K), ") must be at least 1. ",
+             "The ceiling is a multiple of the variance of the one-regime model, and a value below 1 would ",
+             "exclude that model.", call. = FALSE)
+      }
+      if (!is.null(cval) && K <= cval){
+        stop(fn_name, ": 'variance_constraint_upp' (", format(K), ") must be larger than the variance floor (",
+             format(cval), ").", call. = FALSE)
+      }
+      if (is.null(cval)){
+        stop(fn_name, ": a variance ceiling ('variance_constraint_upp') cannot be combined with a negative '",
+             old, "', which removes every restriction on the variances; set 'variance_constraint' (0 for no floor).",
+             call. = FALSE)
+      }
+    }
+  }
+  con
+}
+
+# The variance constraint of one sample, built from the covariance matrix of
+# its one-regime fit ('sigma_lin') and the resolved control. With c the floor
+# constant of the estimation method in use and K the ceiling constant (Inf when
+# there is none):
+#   one series           : c s2_lin <= sigma2_j <= K s2_lin;
+#   rule "relative" (q>1): c Sigma_lin <= Sigma_j <= K Sigma_lin in the positive
+#                          semidefinite order; with Sigma_lin = L L' (Cholesky)
+#                          this bounds the eigenvalues of L^{-1} Sigma_j L^{-T}
+#                          by c and K. The set is the same in any units of the
+#                          series.
+#   rule "trace" (q>1)   : smallest eigenvalue of Sigma_j >= c tr(Sigma_lin)/q
+#                          (the rule of earlier versions; no ceiling).
+# Returned: 'lo' and 'hi', the bounds in the coordinates in which eigenvalues
+# are compared (those of Sigma_j itself, or of the matrix scaled by L when
+# 'rel' is TRUE), 'L', and the constants. lo = 0 means no floor.
+.sigma_constraint <- function(sigma_lin, con, fn_name){
+  S <- as.matrix(sigma_lin)
+  q <- ncol(S)
+  if (any(!is.finite(S))){
+    stop(fn_name, ": the covariance matrix of the one-regime fit has missing or non-finite entries; ",
+         "check the data for missing or non-finite values.", call. = FALSE)
+  }
+  mle <- identical(con[["method"]], "MLE")
+  c0 <- if (mle) con[["mle_variance_constraint"]] else con[["em_variance_constraint"]]
+  if (!(is.numeric(c0) && length(c0) == 1L && is.finite(c0))) c0 <- 0
+  K <- con[["variance_constraint_upp"]]
+  if (is.null(K)) K <- Inf
+  rule <- if (q == 1L) "scalar" else con[["variance_constraint_rule"]]
+  if (identical(rule, "trace") && is.finite(K)){
+    stop(fn_name, ": a variance ceiling ('variance_constraint_upp') is not available with ",
+         "variance_constraint_rule = \"trace\"; use the default rule \"relative\".", call. = FALSE)
+  }
+  L <- NULL
+  if (identical(rule, "relative")){
+    if (c0 > 0 || is.finite(K) || (mle && c0 >= 0)){
+      L <- tryCatch(t(chol((S + t(S)) / 2)), error = function(e) NULL)
+      # numerically singular as well (judged on the correlation matrix, so the
+      # check does not depend on the units of the series)
+      if (!is.null(L) && all(is.finite(L))){
+        rc <- tryCatch(rcond(stats::cov2cor((S + t(S)) / 2)), error = function(e) 0)
+        if (!is.finite(rc) || rc < 1e-12) L <- NULL
+      }
+      if (is.null(L) || any(!is.finite(L))){
+        stop(fn_name, ": the covariance matrix of the one-regime fit is singular (two or more series are ",
+             "collinear, or nearly so). The variance constraint is defined relative to that matrix and ",
+             "cannot be formed; remove the redundant series.", call. = FALSE)
+      }
+    }
+    lo <- max(c0, 0)
+    hi <- K
+  }else{
+    ref <- mean(diag(S))
+    lo <- if (c0 > 0) c0 * ref else 0
+    hi <- if (is.finite(K)) K * ref else Inf
+  }
+  list(rule = rule, c = c0, K = K, lo = lo, hi = hi, rel = !is.null(L), L = L, sigma_lin = S, q = q)
+}
+
+# The one-regime fit a Markov switching constructor starts from. With several
+# series, a failure of that fit almost always means that the series are
+# collinear; the error says so.
+.fit_one_regime <- function(expr, fn_name, q){
+  tryCatch(expr, error = function(e){
+    if (isTRUE(q > 1)){
+      stop(fn_name, ": the one-regime model could not be fitted. With several series this usually means ",
+           "that two or more of them are collinear (their covariance matrix is singular); remove the ",
+           "redundant series.", call. = FALSE)
+    }
+    stop(fn_name, ": the one-regime model could not be fitted (", conditionMessage(e), ").", call. = FALSE)
+  })
+}
+
+# Eigenvalues of L^{-1} S L^{-T} (triangular solves; L lower triangular).
+.sigma_whiten_eig <- function(S, L){
+  S <- as.matrix(S)
+  W <- forwardsolve(L, t(forwardsolve(L, (S + t(S)) / 2)))
+  eigen((W + t(W)) / 2, symmetric = TRUE, only.values = TRUE)$values
+}
+
+# The floor and the ceiling as the user reads them: a number for one series (or
+# the "trace" rule), the matrix c Sigma_lin or K Sigma_lin under "relative";
+# 0 when there is no floor and Inf when there is no ceiling.
+.sigma_bound_value <- function(sc, which = c("floor", "ceiling")){
+  which <- match.arg(which)
+  if (which == "floor"){
+    if (!isTRUE(sc$lo > 0)) return(0)
+    if (isTRUE(sc$rel)) sc$lo * sc$sigma_lin else sc$lo
+  }else{
+    if (!is.finite(sc$hi)) return(Inf)
+    if (isTRUE(sc$rel)) sc$hi * sc$sigma_lin else sc$hi
+  }
+}
+
+# Per-regime indicator of a fitted variance (covariance matrix) at the floor or
+# at the ceiling, within relative tolerance 1e-6 of the bound.
+.sigma_bound_binding <- function(sigma, sc, which = c("floor", "ceiling")){
+  which <- match.arg(which)
   k <- if (is.list(sigma)) length(sigma) else nrow(as.matrix(sigma))
-  if (!isTRUE(floor_val > 0)) return(rep(FALSE, k))
-  tol <- floor_val * (1 + 1e-6)
+  if (is.null(sc)) return(rep(FALSE, k))
+  if (which == "floor" && !isTRUE(sc$lo > 0)) return(rep(FALSE, k))
+  if (which == "ceiling" && !is.finite(sc$hi)) return(rep(FALSE, k))
+  at <- function(ev) if (which == "floor") min(ev) <= sc$lo * (1 + 1e-6) else max(ev) >= sc$hi * (1 - 1e-6)
   if (is.list(sigma)){
     vapply(sigma, function(S){
-      min(eigen(as.matrix(S), symmetric = TRUE, only.values = TRUE)$values) <= tol
+      at(if (isTRUE(sc$rel)) .sigma_whiten_eig(S, sc$L)
+         else eigen(as.matrix(S), symmetric = TRUE, only.values = TRUE)$values)
     }, TRUE)
   }else{
-    as.numeric(as.matrix(sigma)[, 1]) <= tol
+    vapply(as.numeric(as.matrix(sigma)[, 1]), at, TRUE)
   }
+}
+
+# Inequality constraints of the variance constraint for the likelihood
+# optimizer (values that must be non-negative). 'mats' are the regime covariance
+# matrices at the candidate, 'cval' the floor constant, 'var_k1' the covariance
+# of the one-regime fit and 'sc' the constraint of the sample (.sigma_constraint).
+.mle_var_ineq <- function(mats, var_k1, cval, sc, q){
+  if (isTRUE(sc$rel)){
+    out <- c()
+    for (S in mats){
+      ev <- .sigma_whiten_eig(S, sc$L)
+      out <- c(out, ev - cval, if (is.finite(sc$K)) sc$K - ev)
+    }
+    return(out)
+  }
+  ev <- c()
+  for (S in mats) ev <- c(ev, eigen(S)[[1]])
+  ref <- sum(diag(as.matrix(var_k1)))/q
+  c(ev - cval * ref, if (!is.null(sc) && is.finite(sc$K)) sc$K * ref - ev)
 }
 
 # ---------------------------------------------------------------------------- #
@@ -2331,26 +2698,62 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   mdl_control
 }
 
-# The variance floor of the null carries over to an alternative whose control
-# does not state one, so both fits obey the same floor (the null model is then
-# nested in the alternative). Applies to the floor of each estimation method
-# (em_variance_constraint, mle_variance_constraint). Only for a null with
-# k0 > 1 regimes: a one-regime null does not use the floor. A warning is given
-# only when this changes the alternative's floor from its default.
+# 'variance_low' is the name of the lower limit of a variance in the search box
+# of MMCLRTest(); 'variance_constraint' in the control of that function is its
+# earlier name and remains accepted there. (In a MODEL control,
+# 'variance_constraint' is the floor of the estimation, a different setting.)
+.resolve_variance_low <- function(con, stated, fn_name){
+  has_new <- "variance_low" %in% stated && !is.null(con[["variance_low"]])
+  has_old <- "variance_constraint" %in% stated
+  if (has_new && has_old && !isTRUE(all.equal(con[["variance_low"]], con[["variance_constraint"]]))){
+    stop(fn_name, ": 'variance_low' and 'variance_constraint' are two names for the same search-box ",
+         "limit and were given different values; supply one of them (the control returned by ",
+         fn_name, " holds both names: when reusing it, change both or remove one).", call. = FALSE)
+  }
+  if (has_new) con[["variance_constraint"]] <- con[["variance_low"]]
+  con[["variance_low"]] <- con[["variance_constraint"]]
+  con
+}
+
+# The variance constraint of the null carries over to an alternative whose
+# control does not state one, so both fits obey the same constraint (the null
+# model is then nested in the alternative). The floor has three names
+# ('variance_constraint' and one earlier name per estimation method), treated
+# as one setting: if the alternative states any of them, no floor is
+# inherited. The ceiling ('variance_constraint_upp') and the rule
+# ('variance_constraint_rule') are inherited in the same way. Only for a null
+# with k0 > 1 regimes: a one-regime null does not use the constraint. A warning
+# is given only when this changes the alternative's setting from its default.
 .inherit_variance_floor <- function(mdl_h1_control, mdl_h0_control, k0, default = 0.01){
   if (!isTRUE(k0 > 1)) return(mdl_h1_control)
-  for (nm in c("em_variance_constraint", "mle_variance_constraint")){
-    if (nm %in% names(mdl_h1_control)) next
-    if (!(nm %in% names(mdl_h0_control))) next
-    c0 <- mdl_h0_control[[nm]]
-    if (!(is.numeric(c0) && length(c0) == 1L && is.finite(c0))) next
-    mdl_h1_control[[nm]] <- c0
-    if (!isTRUE(all.equal(as.numeric(c0), default))){
-      warning(sprintf(paste0("'%s = %s' was specified for the null and has been ",
-                             "applied to the alternative; set '%s' in ",
-                             "'mdl_h1_control' to fit the alternative differently."), nm, format(c0), nm),
-              call. = FALSE)
+  floor_nms <- c("variance_constraint", "em_variance_constraint", "mle_variance_constraint")
+  note <- function(nm, val){
+    warning(sprintf(paste0("'%s = %s' was specified for the null and has been ",
+                           "applied to the alternative; set '%s' in ",
+                           "'mdl_h1_control' to fit the alternative differently."), nm, format(val), nm),
+            call. = FALSE)
+  }
+  if (!any(floor_nms %in% names(mdl_h1_control))){
+    for (nm in floor_nms){
+      if (!(nm %in% names(mdl_h0_control))) next
+      c0 <- mdl_h0_control[[nm]]
+      if (!(is.numeric(c0) && length(c0) == 1L && is.finite(c0))) next
+      mdl_h1_control[[nm]] <- c0
+      if (!isTRUE(all.equal(as.numeric(c0), default))) note(nm, c0)
     }
+  }
+  # (a ceiling is not available under the "trace" rule, so it is not passed to
+  # an alternative that states that rule)
+  if (!("variance_constraint_upp" %in% names(mdl_h1_control)) &&
+      !identical(mdl_h1_control[["variance_constraint_rule"]], "trace") &&
+      !is.null(K0 <- mdl_h0_control[["variance_constraint_upp"]])){
+    mdl_h1_control[["variance_constraint_upp"]] <- K0
+    if (is.numeric(K0) && length(K0) == 1L && is.finite(K0)) note("variance_constraint_upp", K0)
+  }
+  if (!("variance_constraint_rule" %in% names(mdl_h1_control)) &&
+      !is.null(r0 <- mdl_h0_control[["variance_constraint_rule"]])){
+    mdl_h1_control[["variance_constraint_rule"]] <- r0
+    if (!identical(r0, "relative")) note("variance_constraint_rule", r0)
   }
   mdl_h1_control
 }

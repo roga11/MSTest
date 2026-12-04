@@ -9,7 +9,7 @@
 # numbers across the MMC search (see NEWS.md), so their p-values (and
 # critical values) differ numerically for a given seed; test conclusions are
 # unaffected. All other results in this script (estimation, simulation, and
-# the moment-based, CHP, and Hansen tests) are unchanged across versions.
+# the moment-based, CHP, and Hansen tests) are unchanged across previous versions.
 # To reproduce the article exactly: install.packages("remotes");
 # remotes::install_version("MSTest", version = "0.1.9")
 

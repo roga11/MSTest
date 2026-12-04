@@ -432,7 +432,10 @@ test_that("multivariate boundary box: per-series ranges, Cauchy-Schwarz off-diag
   expect_true(all(b$theta_low[bb$rough_mu] <= ybar - 5 * s_y))
   expect_true(all(b$theta_upp[bb$rough_mu] >= ybar + 5 * s_y))
   expect_true(all(b$theta_upp[bb$rough_sig_diag] >= 4 * s_y^2))
-  expect_true(all(b$theta_low[bb$rough_sig_diag] <= fit2c$sigma_floor))
+  # lower end: the variance floor of each series (0.01 times its variance in
+  # the one-regime fit)
+  expect_true(all(b$theta_low[bb$rough_sig_diag] <=
+                  rep_len(diag(fit2c$sigma_floor), length(bb$rough_sig_diag)) * (1 + 1e-12)))
   # the covariance range is exactly +/- sqrt(U_i U_j) from the REALIZED
   # diagonal upper ends
   U <- b$theta_upp[bb$rough_sig_diag]

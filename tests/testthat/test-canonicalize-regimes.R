@@ -75,7 +75,7 @@ test_that("every field is permuted (or invariant) correctly on a real, non-canon
 
 test_that("standard errors and the Hessian (M3-1) permute correctly, including idempotence", {
   skip_on_cran()
-  m <- .canon_swap_fit(21)
+  m <- .canon_swap_fit(23)
   m$control$getSE <- TRUE
   m <- thetaSE(m)
   expect_true(diag(m$P)[1] > diag(m$P)[2])
@@ -98,7 +98,7 @@ test_that("a near-absorbing raw fit starts every burnin=0 draw absorbed; the can
   # The actual failure mode this primitive exists to prevent, on a real EM fit --
   # not a constructed example.
   skip_on_cran()
-  m <- .canon_swap_fit(21, near_absorbing = TRUE)
+  m <- .canon_swap_fit(26, near_absorbing = TRUE)
   expect_true(diag(m$P)[1] > diag(m$P)[2])   # raw state 1 is the near-absorbing one
   m2 <- canonicalize_regimes(m)
   expect_true(diag(m2$P)[1] < diag(m2$P)[2])

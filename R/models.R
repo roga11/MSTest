@@ -354,7 +354,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # model's constructor regardless of its class: recognized so a shared
   # control list does not warn, and ignored (no meaning for this model; the
   # stationarity margin has nothing to constrain at p = 0).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint", "stationarity_constraint")
+  ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint", "stationarity_constraint")
   # Perform some checks for controls
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
@@ -518,7 +518,7 @@ ARmdl <- function(Y, p, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
+  ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -684,7 +684,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
+  ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
@@ -852,7 +852,7 @@ VARmdl <- function(Y, p, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
+  ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
@@ -1001,7 +1001,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
   # Markov-switching estimation controls that the testing functions forward to
   # the null model's constructor regardless of its class: recognized so a
   # shared control list does not warn, and ignored (no linear-model meaning).
-  ms_inert <- c("use_diff_init", "em_variance_constraint", "em_transition_constraint", "transition_constraint")
+  ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
   # Perform some checks for controls
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
@@ -1116,8 +1116,16 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
-#'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
-#'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
+#'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
+#'    The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
+#'    Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
+#'  \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
+#'    Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
+#'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
+#'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
+#'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
+#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
 #'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
@@ -1148,7 +1156,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
-#'  \item mle_variance_constraint: Double used to determine the lower bound on the smallest eigenvalue of each regime covariance matrix. Value should be between \code{0} and \code{1} as it is multiplied by the average variance of the single regime fit (i.e., \code{tr(Sigma)/q}). Default is \code{0.01}. This is the \code{method = "MLE"} counterpart of \code{em_variance_constraint}, which imposes the same bound on the EM path.
+#'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
 #'  \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
@@ -1214,6 +1222,9 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
               init_theta = NULL,
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
+              variance_constraint = NULL,
+              variance_constraint_upp = NULL,
+              variance_constraint_rule = "relative",
               em_transition_constraint = 0,
               transition_constraint = 0,
               init_method = NULL,
@@ -1240,6 +1251,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
   }
   con$method <- .validate_method(con[["method"]], "HMmdl")
+  con <- .resolve_variance_constraint(con, namc, "HMmdl")
   con[names(con) == "stationarity_constraint"] <- NULL
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
@@ -1256,20 +1268,19 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
-  init_mdl <- Nmdl(Y, Z, init_control)
+  init_mdl <- .fit_one_regime(Nmdl(Y, Z, init_control), "HMmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
   init_mdl$exog <- (!is.null(Z))
-  # ----- EM regime-variance floor (constrained ML): sigma_k^2 >= c * sigma_lin^2,
-  # with c = em_variance_constraint (variance scale) and sigma_lin^2 the linear
-  # (one-regime) fit's innovation variance scale for THIS dataset. Rules out the
-  # degenerate sigma -> 0 likelihood spikes (unbounded-likelihood pathology);
-  # see the em_variance_constraint control documentation. <= 0 disables.
-  init_mdl$sigma_floor <- if (isTRUE(con$em_variance_constraint > 0)){
-    con$em_variance_constraint * mean(diag(as.matrix(init_mdl$sigma)))
-  }else{
-    0
-  }
+  # ----- Variance constraint (constrained ML): every regime variance is kept at
+  # or above c times the variance of the one-regime fit of THIS sample, and, when
+  # a ceiling is set, at or below K times it (for several series, relative to
+  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
+  # out the degenerate fits in which a regime variance collapses to zero and the
+  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
+  # series, or the "trace" rule).
+  init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "HMmdl")
+  init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
   # control transition_constraint (or its earlier name em_transition_constraint);
   # an absolute probability, 0 disables. Imposed by the EM M-step or, under
@@ -1491,8 +1502,15 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   }
   # ----- Variance-floor diagnostics (constrained ML; additive fields)
   out$em_variance_constraint <- con$em_variance_constraint
-  out$sigma_floor <- init_mdl$sigma_floor
-  out$sigma_floor_binding <- .sigma_floor_binding(out$sigma, init_mdl$sigma_floor)
+  # (assigned as list elements so that the names exist even when a value is NULL)
+  out["variance_constraint"] <- list(con[["variance_constraint"]])
+  out["variance_constraint_upp"] <- list(con[["variance_constraint_upp"]])
+  out$variance_constraint_rule <- con$variance_constraint_rule
+  out$sigma_con <- init_mdl$sigma_con
+  out$sigma_floor <- .sigma_bound_value(init_mdl$sigma_con, "floor")
+  out$sigma_floor_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "floor")
+  out$sigma_ceiling <- .sigma_bound_value(init_mdl$sigma_con, "ceiling")
+  out$sigma_ceiling_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "ceiling")
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
@@ -1528,8 +1546,16 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
-#'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
-#'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
+#'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
+#'    The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
+#'    Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
+#'  \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
+#'    Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
+#'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
+#'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
+#'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
+#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
 #'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
@@ -1564,7 +1590,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-#'  \item mle_variance_constraint: Double used to determine the lower bound for variance in each regime. Value should be between \code{0} and \code{1} as it is multiplied by single regime variance. Default is \code{0.01} (i.e., \code{1\%} of single regime variance. This is the \code{method = "MLE"} counterpart of \code{em_variance_constraint}, which imposes the same bound on the EM path.
+#'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
 #'  \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
@@ -1634,6 +1660,9 @@ MSARmdl <- function(Y, p, k, control = list()){
               init_theta = NULL,
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
+              variance_constraint = NULL,
+              variance_constraint_upp = NULL,
+              variance_constraint_rule = "relative",
               em_transition_constraint = 0,
               transition_constraint = 0,
               stationarity_constraint = 0,
@@ -1657,6 +1686,7 @@ MSARmdl <- function(Y, p, k, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSARmdl")
+  con <- .resolve_variance_constraint(con, namc, "MSARmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
@@ -1674,16 +1704,15 @@ MSARmdl <- function(Y, p, k, control = list()){
   init_mdl <- ARmdl(Y, p = p, control = init_control)
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- EM regime-variance floor (constrained ML): sigma_k^2 >= c * sigma_lin^2,
-  # with c = em_variance_constraint (variance scale) and sigma_lin^2 the linear
-  # (one-regime) fit's innovation variance scale for THIS dataset. Rules out the
-  # degenerate sigma -> 0 likelihood spikes (unbounded-likelihood pathology);
-  # see the em_variance_constraint control documentation. <= 0 disables.
-  init_mdl$sigma_floor <- if (isTRUE(con$em_variance_constraint > 0)){
-    con$em_variance_constraint * mean(diag(as.matrix(init_mdl$sigma)))
-  }else{
-    0
-  }
+  # ----- Variance constraint (constrained ML): every regime variance is kept at
+  # or above c times the variance of the one-regime fit of THIS sample, and, when
+  # a ceiling is set, at or below K times it (for several series, relative to
+  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
+  # out the degenerate fits in which a regime variance collapses to zero and the
+  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
+  # series, or the "trace" rule).
+  init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSARmdl")
+  init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
   # control transition_constraint (or its earlier name em_transition_constraint);
   # an absolute probability, 0 disables. Imposed by the EM M-step or, under
@@ -1865,8 +1894,15 @@ MSARmdl <- function(Y, p, k, control = list()){
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
   # ----- Variance-floor diagnostics (constrained ML; additive fields)
   out$em_variance_constraint <- con$em_variance_constraint
-  out$sigma_floor <- init_mdl$sigma_floor
-  out$sigma_floor_binding <- .sigma_floor_binding(out$sigma, init_mdl$sigma_floor)
+  # (assigned as list elements so that the names exist even when a value is NULL)
+  out["variance_constraint"] <- list(con[["variance_constraint"]])
+  out["variance_constraint_upp"] <- list(con[["variance_constraint_upp"]])
+  out$variance_constraint_rule <- con$variance_constraint_rule
+  out$sigma_con <- init_mdl$sigma_con
+  out$sigma_floor <- .sigma_bound_value(init_mdl$sigma_con, "floor")
+  out$sigma_floor_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "floor")
+  out$sigma_ceiling <- .sigma_bound_value(init_mdl$sigma_con, "ceiling")
+  out$sigma_ceiling_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "ceiling")
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
@@ -1908,8 +1944,16 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
-#'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
-#'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
+#'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
+#'    The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
+#'    Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
+#'  \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
+#'    Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
+#'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
+#'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
+#'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
+#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
 #'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
@@ -1944,7 +1988,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-#'  \item mle_variance_constraint: Double used to determine the lower bound for variance in each regime. Value should be between \code{0} and \code{1} as it is multiplied by single regime variance. Default is \code{0.01} (i.e., \code{1\%} of single regime variance. This is the \code{method = "MLE"} counterpart of \code{em_variance_constraint}, which imposes the same bound on the EM path.
+#'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
 #'  \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
@@ -2015,6 +2059,9 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
               init_theta = NULL,
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
+              variance_constraint = NULL,
+              variance_constraint_upp = NULL,
+              variance_constraint_rule = "relative",
               em_transition_constraint = 0,
               transition_constraint = 0,
               stationarity_constraint = 0,
@@ -2040,6 +2087,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSARXmdl")
+  con <- .resolve_variance_constraint(con, namc, "MSARXmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
@@ -2058,16 +2106,15 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   init_mdl <- ARXmdl(Y, p = p, Z = Z, control = init_control)
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- EM regime-variance floor (constrained ML): sigma_k^2 >= c * sigma_lin^2,
-  # with c = em_variance_constraint (variance scale) and sigma_lin^2 the linear
-  # (one-regime) fit's innovation variance scale for THIS dataset. Rules out the
-  # degenerate sigma -> 0 likelihood spikes (unbounded-likelihood pathology);
-  # see the em_variance_constraint control documentation. <= 0 disables.
-  init_mdl$sigma_floor <- if (isTRUE(con$em_variance_constraint > 0)){
-    con$em_variance_constraint * mean(diag(as.matrix(init_mdl$sigma)))
-  }else{
-    0
-  }
+  # ----- Variance constraint (constrained ML): every regime variance is kept at
+  # or above c times the variance of the one-regime fit of THIS sample, and, when
+  # a ceiling is set, at or below K times it (for several series, relative to
+  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
+  # out the degenerate fits in which a regime variance collapses to zero and the
+  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
+  # series, or the "trace" rule).
+  init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSARXmdl")
+  init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
   # control transition_constraint (or its earlier name em_transition_constraint);
   # an absolute probability, 0 disables. Imposed by the EM M-step or, under
@@ -2246,8 +2293,15 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
   # ----- Variance-floor diagnostics (constrained ML; additive fields)
   out$em_variance_constraint <- con$em_variance_constraint
-  out$sigma_floor <- init_mdl$sigma_floor
-  out$sigma_floor_binding <- .sigma_floor_binding(out$sigma, init_mdl$sigma_floor)
+  # (assigned as list elements so that the names exist even when a value is NULL)
+  out["variance_constraint"] <- list(con[["variance_constraint"]])
+  out["variance_constraint_upp"] <- list(con[["variance_constraint_upp"]])
+  out$variance_constraint_rule <- con$variance_constraint_rule
+  out$sigma_con <- init_mdl$sigma_con
+  out$sigma_floor <- .sigma_bound_value(init_mdl$sigma_con, "floor")
+  out$sigma_floor_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "floor")
+  out$sigma_ceiling <- .sigma_bound_value(init_mdl$sigma_con, "ceiling")
+  out$sigma_ceiling_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "ceiling")
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
@@ -2289,8 +2343,16 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
-#'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
-#'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
+#'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
+#'    The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
+#'    Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
+#'  \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
+#'    Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
+#'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
+#'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
+#'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
+#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
 #'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
@@ -2322,7 +2384,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-#'  \item mle_variance_constraint: Double used to determine the lower bound on the smallest eigenvalue of each regime covariance matrix. Value should be between \code{0} and \code{1} as it is multiplied by the average variance of the single regime fit (i.e., \code{tr(Sigma)/q}). Default is \code{0.01}. This is the \code{method = "MLE"} counterpart of \code{em_variance_constraint}, which imposes the same bound on the EM path.
+#'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
 #'  \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
@@ -2392,6 +2454,9 @@ MSVARmdl <- function(Y, p, k, control = list()){
               init_theta = NULL,
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
+              variance_constraint = NULL,
+              variance_constraint_upp = NULL,
+              variance_constraint_rule = "relative",
               em_transition_constraint = 0,
               transition_constraint = 0,
               stationarity_constraint = 0,
@@ -2415,6 +2480,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSVARmdl")
+  con <- .resolve_variance_constraint(con, namc, "MSVARmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
@@ -2429,19 +2495,18 @@ MSVARmdl <- function(Y, p, k, control = list()){
   max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
-  init_mdl <- VARmdl(Y, p = p, control = init_control)
+  init_mdl <- .fit_one_regime(VARmdl(Y, p = p, control = init_control), "MSVARmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- EM regime-variance floor (constrained ML): sigma_k^2 >= c * sigma_lin^2,
-  # with c = em_variance_constraint (variance scale) and sigma_lin^2 the linear
-  # (one-regime) fit's innovation variance scale for THIS dataset. Rules out the
-  # degenerate sigma -> 0 likelihood spikes (unbounded-likelihood pathology);
-  # see the em_variance_constraint control documentation. <= 0 disables.
-  init_mdl$sigma_floor <- if (isTRUE(con$em_variance_constraint > 0)){
-    con$em_variance_constraint * mean(diag(as.matrix(init_mdl$sigma)))
-  }else{
-    0
-  }
+  # ----- Variance constraint (constrained ML): every regime variance is kept at
+  # or above c times the variance of the one-regime fit of THIS sample, and, when
+  # a ceiling is set, at or below K times it (for several series, relative to
+  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
+  # out the degenerate fits in which a regime variance collapses to zero and the
+  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
+  # series, or the "trace" rule).
+  init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSVARmdl")
+  init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
   # control transition_constraint (or its earlier name em_transition_constraint);
   # an absolute probability, 0 disables. Imposed by the EM M-step or, under
@@ -2629,8 +2694,15 @@ MSVARmdl <- function(Y, p, k, control = list()){
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
   # ----- Variance-floor diagnostics (constrained ML; additive fields)
   out$em_variance_constraint <- con$em_variance_constraint
-  out$sigma_floor <- init_mdl$sigma_floor
-  out$sigma_floor_binding <- .sigma_floor_binding(out$sigma, init_mdl$sigma_floor)
+  # (assigned as list elements so that the names exist even when a value is NULL)
+  out["variance_constraint"] <- list(con[["variance_constraint"]])
+  out["variance_constraint_upp"] <- list(con[["variance_constraint_upp"]])
+  out$variance_constraint_rule <- con$variance_constraint_rule
+  out$sigma_con <- init_mdl$sigma_con
+  out$sigma_floor <- .sigma_bound_value(init_mdl$sigma_con, "floor")
+  out$sigma_floor_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "floor")
+  out$sigma_ceiling <- .sigma_bound_value(init_mdl$sigma_con, "ceiling")
+  out$sigma_ceiling_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "ceiling")
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint
@@ -2668,8 +2740,16 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
-#'  \item em_variance_constraint: Double determining the lower bound imposed on the regime variances during EM estimation, as a fraction of the variance of the one-regime (linear) fit of the same data: \code{sigma_k^2 >= em_variance_constraint * sigma_linear^2} (for multivariate models, the smallest eigenvalue of each regime covariance is bounded by \code{em_variance_constraint * trace(Sigma_linear)/q}). Default is \code{0.01} (i.e. a regime standard deviation of at least 10\% of the linear-model standard deviation); \code{0} or a negative value disables the constraint and reproduces the unconstrained behaviour of earlier versions. The constraint is needed because the Gaussian mixture (and Markov-switching) likelihood is unbounded: driving a regime variance to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and
-#'    Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who instead bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance rather than the standard-deviation scale. Clipping the variance update at the bound in each EM iteration is the exact constrained maximization step, so the algorithm retains its monotone ascent property. Fitted variances that end at the bound are reported in \code{sigma_floor_binding} and their standard errors are set to \code{NA} (they are boundary estimates).
+#'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
+#'    The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
+#'    Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
+#'  \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
+#'    Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
+#'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
+#'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
+#'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
+#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
 #'    columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
@@ -2701,7 +2781,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-#'  \item mle_variance_constraint: Double used to determine the lower bound on the smallest eigenvalue of each regime covariance matrix. Value should be between \code{0} and \code{1} as it is multiplied by the average variance of the single regime fit (i.e., \code{tr(Sigma)/q}). Default is \code{0.01}. This is the \code{method = "MLE"} counterpart of \code{em_variance_constraint}, which imposes the same bound on the EM path.
+#'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
 #'  \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
@@ -2772,6 +2852,9 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
               init_theta = NULL,
               init_theta_extra = NULL,
               em_variance_constraint = 0.01,
+              variance_constraint = NULL,
+              variance_constraint_upp = NULL,
+              variance_constraint_rule = "relative",
               em_transition_constraint = 0,
               transition_constraint = 0,
               stationarity_constraint = 0,
@@ -2797,6 +2880,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSVARXmdl")
+  con <- .resolve_variance_constraint(con, namc, "MSVARXmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
@@ -2812,19 +2896,18 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
-  init_mdl <- VARXmdl(Y, p = p, Z = Z, control = init_control)
+  init_mdl <- .fit_one_regime(VARXmdl(Y, p = p, Z = Z, control = init_control), "MSVARXmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- EM regime-variance floor (constrained ML): sigma_k^2 >= c * sigma_lin^2,
-  # with c = em_variance_constraint (variance scale) and sigma_lin^2 the linear
-  # (one-regime) fit's innovation variance scale for THIS dataset. Rules out the
-  # degenerate sigma -> 0 likelihood spikes (unbounded-likelihood pathology);
-  # see the em_variance_constraint control documentation. <= 0 disables.
-  init_mdl$sigma_floor <- if (isTRUE(con$em_variance_constraint > 0)){
-    con$em_variance_constraint * mean(diag(as.matrix(init_mdl$sigma)))
-  }else{
-    0
-  }
+  # ----- Variance constraint (constrained ML): every regime variance is kept at
+  # or above c times the variance of the one-regime fit of THIS sample, and, when
+  # a ceiling is set, at or below K times it (for several series, relative to
+  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
+  # out the degenerate fits in which a regime variance collapses to zero and the
+  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
+  # series, or the "trace" rule).
+  init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSVARXmdl")
+  init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
   # control transition_constraint (or its earlier name em_transition_constraint);
   # an absolute probability, 0 disables. Imposed by the EM M-step or, under
@@ -3014,8 +3097,15 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
   # ----- Variance-floor diagnostics (constrained ML; additive fields)
   out$em_variance_constraint <- con$em_variance_constraint
-  out$sigma_floor <- init_mdl$sigma_floor
-  out$sigma_floor_binding <- .sigma_floor_binding(out$sigma, init_mdl$sigma_floor)
+  # (assigned as list elements so that the names exist even when a value is NULL)
+  out["variance_constraint"] <- list(con[["variance_constraint"]])
+  out["variance_constraint_upp"] <- list(con[["variance_constraint_upp"]])
+  out$variance_constraint_rule <- con$variance_constraint_rule
+  out$sigma_con <- init_mdl$sigma_con
+  out$sigma_floor <- .sigma_bound_value(init_mdl$sigma_con, "floor")
+  out$sigma_floor_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "floor")
+  out$sigma_ceiling <- .sigma_bound_value(init_mdl$sigma_con, "ceiling")
+  out$sigma_ceiling_binding <- .sigma_bound_binding(out$sigma, init_mdl$sigma_con, "ceiling")
   # ----- Regimes left without observations (see .regime_empty())
   out$regime_empty <- .regime_empty(out$St)
   out$em_transition_constraint <- con$em_transition_constraint

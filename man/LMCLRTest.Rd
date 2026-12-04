@@ -111,7 +111,7 @@ magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood 
 the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 the test conservative. The regime variances are bounded away from zero
-  during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
+  during estimation (control \code{variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 }
 
 \examples{

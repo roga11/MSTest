@@ -1,3 +1,76 @@
+# MSTest 0.1.9.9020
+
+Summary of what changes in results. Models with one series: estimates change
+only when random starting values lead to a different local maximum (the
+starting values for variances are now in the units of the data), and standard
+errors of coefficients close to zero change slightly. Models with several
+series: as above, and in addition the lower bound on the regime variances has
+a new form, which changes estimates when the bound is reached or when the
+series are measured on very different scales.
+
+## Variance constraints
+
+* The lower bound (floor) on the regime variances now has one name for both
+  estimation methods: model control `variance_constraint` (default 0.01, as
+  before). The earlier names `em_variance_constraint` (read under
+  `method = "EM"`) and `mle_variance_constraint` (read under `method = "MLE"`)
+  are still accepted. A value above 1 is an error.
+* With several series, the floor is now defined relative to the covariance
+  matrix `S` of the one-regime model: each regime covariance matrix `Sigma`
+  satisfies `Sigma - variance_constraint * S` positive semidefinite. This
+  condition does not depend on the units in which the series are measured, and
+  the estimates then do not either, up to the convergence tolerance of the
+  estimation. Under the earlier rule (smallest eigenvalue of `Sigma` at least
+  `variance_constraint * trace(S)/q`) a series measured on a much smaller scale
+  than the others was held far above its own variance, also when the bound
+  looked inactive. The earlier rule is available with
+  `variance_constraint_rule = "trace"`.
+* New model control `variance_constraint_upp`: an optional upper bound
+  (ceiling) on the regime variances, as a multiple of the one-regime variance
+  (default: none). New outputs `sigma_ceiling` and `sigma_ceiling_binding`.
+* A model estimated with `method = "MLE"` now reports `sigma_floor`,
+  `sigma_floor_binding` and its standard errors with the floor used by that
+  method (they were computed with the floor of `method = "EM"`); a variance
+  that the optimizer leaves within rounding of a bound is set to the bound. With
+  one series the estimates are otherwise unchanged; with several series they
+  can differ at the level of the optimizer's tolerance, because the constraint
+  is written in the new form.
+* In `MMCLRTest()`, the lower limit of a variance in the set of parameter
+  values searched is now called `variance_low`; `variance_constraint` in the
+  control of that function is still accepted. Its behaviour is unchanged.
+* When the null model has more than one regime, the testing functions apply
+  its variance settings (`variance_constraint`, `variance_constraint_upp`,
+  `variance_constraint_rule`) to an alternative model whose control does not
+  state them. Only a setting that is new in this version
+  (`variance_constraint_upp`, `variance_constraint_rule`) can change a p-value
+  through this.
+* `MMCLRTest()` with `box_boundary` no longer stops with an error when the
+  series are measured on very different scales.
+* Collinear series (a singular covariance matrix of the one-regime model) are
+  reported with a clear error.
+* One-regime constructors no longer warn about `method` or the variance
+  settings when a test passes them a control written for a Markov switching
+  model.
+
+## Starting values
+
+* Random starting values for the regime variances are now drawn in the units of
+  the data in every model class (they depended on the scale of the series).
+  Their distribution is unchanged when the one-regime variance is 1 (with
+  several series, when the one-regime covariance matrix is the identity).
+* With several series, random starting values for the regime means follow the
+  correlation between the series in the one-regime model.
+* Because starting values change, estimates of Markov switching models with
+  random starting values can differ from earlier versions when a different
+  local maximum is reached.
+
+## Standard errors
+
+* Standard errors of autoregressive and regressor coefficients close to zero,
+  and of coefficients linking series measured on very different scales, are
+  more accurate; standard errors are now reported for a series measured on a
+  very small scale (variance below about 2e-5).
+
 # MSTest 0.1.9.9019
 
 ## How the tests simulate samples under the null

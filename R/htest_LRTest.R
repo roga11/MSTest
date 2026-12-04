@@ -268,7 +268,7 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 #' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 #' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 #' the test conservative. The regime variances are bounded away from zero
-#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
+#'   during estimation (control \code{variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 #'
 #' @return List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
 #' \itemize{
@@ -869,9 +869,9 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 }
 
 # The moment anchors themselves, from the observed estimation sample, per
-# series. The variance lower end is the EM regime-variance floor (already the
-# admissible lower bound of the estimation itself; for q > 1 the package
-# anchors it at em_variance_constraint * tr(Sigma_lin)/q, one scalar); when
+# series. The variance lower end is the variance floor of the estimation
+# (already the admissible lower bound of the estimation itself; for q > 1 under
+# the "relative" rule, c times each series' variance in the one-regime fit); when
 # the floor is disabled it is stored as 0, and the fallback is the same
 # variance_constraint * theta_0 lower bound the ordinary box enforces (per
 # coordinate, computed by the caller, so this returns NA there and the caller
@@ -888,10 +888,21 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   ym <- as.matrix(mdl_h0$y)
   ybar <- colMeans(ym)
   s_y  <- apply(ym, 2, stats::sd)
-  sig_low <- if (isTRUE(mdl_h0$sigma_floor > 0)) mdl_h0$sigma_floor else NA_real_
+  # Lower end of each series' variance range: the smallest value a diagonal
+  # entry can take under the variance floor of the estimation. Under the
+  # "relative" rule that is c times the series' variance in the one-regime fit;
+  # otherwise the floor itself.
+  sc <- mdl_h0$sigma_con
+  sig_low <- if (!is.null(sc) && isTRUE(sc$lo > 0)){
+    if (isTRUE(sc$rel)) sc$lo * diag(as.matrix(sc$sigma_lin)) else rep(sc$lo, ncol(ym))
+  }else if (is.null(sc) && isTRUE(mdl_h0$sigma_floor > 0)){
+    rep(mdl_h0$sigma_floor, ncol(ym))
+  }else{
+    rep(NA_real_, ncol(ym))
+  }
   sig_upp <- bR$sigma_mult * s_y^2
-  if (is.finite(sig_low) && any(sig_low > sig_upp)){
-    stop(fn_name, ": the regime-variance floor (", signif(sig_low, 6),
+  if (all(is.finite(sig_low)) && any(sig_low > sig_upp)){
+    stop(fn_name, ": the regime-variance floor (", paste(signif(sig_low, 6), collapse = ", "),
          ") exceeds a transient-variance range upper end (",
          paste(signif(sig_upp[sig_low > sig_upp], 6), collapse = ", "),
          "); the moment-anchored variance range is empty. This can only happen ",
@@ -971,7 +982,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   theta_upp <- as.numeric(theta_0)
   theta_low[blocks$rough_mu] <- R$mu_low
   theta_upp[blocks$rough_mu] <- R$mu_upp
-  sig_low <- if (is.finite(R$sig_low)) rep(R$sig_low, length(blocks$rough_sig_diag))
+  sig_low <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(blocks$rough_sig_diag))
              else con$variance_constraint * as.numeric(theta_0)[blocks$rough_sig_diag]
   theta_low[blocks$rough_sig_diag] <- sig_low
   theta_upp[blocks$rough_sig_diag] <- R$sig_upp
@@ -1056,6 +1067,9 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 #'
 #' @export
 MMC_bounds <- function(mdl_h0, con){
+  # 'variance_low' is the name of the variance limit; 'variance_constraint' its
+  # earlier name in this control list
+  if (!is.null(con[["variance_low"]])) con[["variance_constraint"]] <- con[["variance_low"]]
   theta_0   <- mdl_h0$theta
   k0        <- mdl_h0$k
   eps <- .validate_mmc_eps(con$eps, length(theta_0), method = con$type)
@@ -1220,7 +1234,7 @@ MMC_bounds <- function(mdl_h0, con){
     R  <- .mmc_R_ranges(mdl_h0, con$boundary_R)
     theta_low[bb$rough_mu] <- pmin(theta_low[bb$rough_mu], R$mu_low)
     theta_upp[bb$rough_mu] <- pmax(theta_upp[bb$rough_mu], R$mu_upp)
-    sig_low_R <- if (is.finite(R$sig_low)) rep(R$sig_low, length(bb$rough_sig_diag))
+    sig_low_R <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(bb$rough_sig_diag))
                  else con$variance_constraint * c(theta_0)[bb$rough_sig_diag]
     theta_low[bb$rough_sig_diag] <- pmin(theta_low[bb$rough_sig_diag], sig_low_R)
     theta_upp[bb$rough_sig_diag] <- pmax(theta_upp[bb$rough_sig_diag], R$sig_upp)
@@ -1364,7 +1378,7 @@ MMC_bounds <- function(mdl_h0, con){
 #'     -- entries are matched to \code{names(mdl_h0$theta)} positionally, i.e. in \code{theta}'s own order, so mind
 #'     that a transition-probability entry named \code{p_12} is matrix entry \code{P[2,1]}). Every entry must be
 #'     finite and non-negative; a variance coordinate whose lower bound would reach zero is overridden by
-#'     \code{variance_constraint} regardless of \code{eps}. \code{eps = 0} is valid and typically relies on
+#'     \code{variance_low} regardless of \code{eps}. \code{eps = 0} is valid and typically relies on
 #'     \code{CI_union} to widen the box; with \code{type = "GenSA"} a zero entry is nudged to \code{1e-8} (GenSA
 #'     errors on a genuinely zero-width bound; \code{pso}/\code{GA} do not). Default is \code{0.1}. To search a
 #'     transition probability over the whole interval from 0 to 1, give \code{eps} as a vector with \code{1} in the
@@ -1381,7 +1395,8 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item phi_upp: Vector with upper bound for autoregressive parameters when optimizing. Default is \code{NULL}.
 #'   \item P_low: Value with lower bound for transition probabilities when optimizing. Default is \code{0}.
 #'   \item P_upp: Value with upper bound for transition probabilities when optimizing. Default is \code{1}.
-#'   \item variance_constraint: Double used to determine the lower bound for variance in parameter set for search. Value should be between \code{0} and \code{1} as it is multiplied by consistent point estimates of variances. Default is \code{0.01} (i.e., \code{1\%} of consistent point estimates.
+#'   \item variance_low: Lower limit of a variance in the set of parameter values searched. When the interval around an estimated variance (from \code{eps} or \code{CI_union}) would reach zero or below, its lower end is set to \code{variance_low} times the estimate. Value between \code{0} and \code{1}; default is \code{0.01}. This is a limit of the search box only. It is separate from the floor imposed on the variances when a model is estimated, which is the setting \code{variance_constraint} of the model controls (\code{mdl_h0_control}, \code{mdl_h1_control}).
+#'   \item variance_constraint: Earlier name of \code{variance_low} in this control list; still accepted, with the same meaning.
 #'   \item box_include: Optional. Per parameter, a value or a range the search box must contain: either a numeric
 #'     vector of length \code{length(mdl_h0$theta)} (one value per parameter), or a matrix with two rows (lower end,
 #'     upper end of a range) and one column per parameter. \code{NA} entries (an \code{NA} column of the matrix)
@@ -1392,7 +1407,7 @@ MMC_bounds <- function(mdl_h0, con){
 #'     \code{b <- matrix(NA_real_, 2, 4); b[, 3] <- c(-1, 1)}. With \code{estim_union = TRUE} (the default) it is applied after the
 #'     \code{eps}/\code{CI_union} construction and only ever widens the box: the interval of the parameter becomes
 #'     the smallest interval containing both the ordinary interval and the value or range, so the value is covered
-#'     even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_constraint}, \code{P_low}/\code{P_upp},
+#'     even when the fitted estimate lies entirely on its far side -- under a true unit root the fitted autoregressive coefficient exceeds 1 in a non-negligible fraction of samples, and raising only the upper endpoint would then leave the unit root outside the box. The admissible-region controls (\code{variance_low}, \code{P_low}/\code{P_upp},
 #'     \code{phi_low}/\code{phi_upp}) keep their usual meaning; if one of them excludes a requested value the call errors (the controls are contradictory) rather than silently searching a box that misses the requested point. The main use is unit-root testing: with \code{stationary_constraint = FALSE} and \code{phi_upp} not binding below 1, setting the autoregressive coordinate(s) of \code{box_include} to the unit-root point guarantees the search set contains it in every sample, per Rodriguez-Rondon & Dufour (2026a); for \code{p > 1} pass the coefficients obtained by moving the long-run coefficient \code{sum(phi)} to 1 while holding the short-run (augmented Dickey-Fuller) coefficients fixed, as computed e.g. by \code{\link{aURfixLMCTest}}'s reported \code{theta_fix}. In this configuration keep the box tight above 1 (a small \code{eps}, e.g. \code{0.02}, or
 #'     \code{phi_upp} slightly above 1, e.g. \code{1.02}): a box reaching far into the explosive region admits candidates whose simulated series overflow, so every one of their draws fails estimation and the candidate is only penalized after the full per-draw retry budget -- valid, but a large waste of computation per such candidate. Default is \code{NULL}.
 #'   \item estim_union: Logical, or a logical vector with one entry per parameter: whether the interval built
@@ -1515,7 +1530,7 @@ MMC_bounds <- function(mdl_h0, con){
 #' the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
 #' Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
 #' the test conservative. The regime variances are bounded away from zero
-#'   during estimation (control \code{em_variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
+#'   during estimation (control \code{variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
 #'
 #' @references Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 #' @example /inst/examples/MMCLRTest_examples.R
@@ -1537,6 +1552,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
               P_low = 0,
               P_upp = 1,
               variance_constraint = 0.01,
+              variance_low = NULL,
               silence = FALSE,
               threshold_stop = 1,
               init_method = "warmstart",
@@ -1560,6 +1576,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
   }
+  con <- .resolve_variance_low(con, namc, "MMCLRTest")
   con$init_method <- match.arg(con$init_method, c("warmstart", "random"))
   # Merge (rather than replace) the model-control sublists with their defaults so a
   # user-supplied sublist that omits e.g. 'getSE' keeps the default instead of

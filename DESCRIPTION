@@ -1,8 +1,8 @@
 Package: MSTest
 Type: Package
 Title: Hypothesis Testing for Markov Switching Models
-Date: 2026-12-03
-Version: 0.1.9.9019
+Date: 2026-12-04
+Version: 0.1.9.9020
 Authors@R:
   c(person(given = "Gabriel", 
            family = "Rodriguez-Rondon",
