@@ -509,7 +509,8 @@
 # box-shape checks below, far from the actual mistake. allow_null = FALSE is for
 # controls that always carry a real default (e.g. variance_constraint = 0.01) and
 # are unconditionally used, so NULL itself is also a mistake, not a "skip" signal.
-.validate_box_control <- function(x, nm, fn_name, allow_null = TRUE){
+# With 'n' given (phi_low, phi_upp), the length must be 1 or n.
+.validate_box_control <- function(x, nm, fn_name, allow_null = TRUE, n = NULL){
   if (is.null(x)){
     if (allow_null) return(x)
     stop(fn_name, ": '", nm, "' must not be NULL.")
@@ -517,6 +518,10 @@
   if (!is.numeric(x) || any(!is.finite(x))){
     stop(fn_name, ": '", nm, "' must be finite (received ",
          paste(x, collapse = ", "), ").")
+  }
+  if (!is.null(n) && !(length(x) %in% c(1L, n))){
+    stop(fn_name, ": '", nm, "' must be one number or have one entry per autoregressive coefficient (",
+         n, "); received ", length(x), " entries.")
   }
   x
 }
@@ -1024,8 +1029,8 @@
                   theta_low[blocks$trans_P_idx] <= R$p_low, theta_upp[blocks$trans_P_idx] >= R$p_upp,
                   theta_upp[blocks$abs_diag_idx] >= 1, theta_low[blocks$abs_off_idx] <= 0)
   if (!isTRUE(reach_ok)){
-    stop("MMC_bounds: the boundary-stretched box failed to cover its own R ranges or the face; ",
-         "this indicates contradictory box controls.", call. = FALSE)
+    stop("MMC_bounds: the search box does not cover the ranges of 'boundary_R' or does not reach probability 1 of staying in the absorbing regime; ",
+         "the settings of the box contradict each other.", call. = FALSE)
   }
   list(theta_low = theta_low, theta_upp = theta_upp)
 }
@@ -1047,9 +1052,8 @@
            paste(ifelse(box_inc$low[out_inc] == box_inc$upp[out_inc],
                         sprintf("%s = %.6g", nm, box_inc$low[out_inc]),
                         sprintf("%s in [%.6g, %.6g]", nm, box_inc$low[out_inc], box_inc$upp[out_inc])), collapse = ", "),
-           " but an admissible-region control (variance_constraint / P_low / P_upp / ",
-           "phi_low / phi_upp) excludes it from the box. The controls are contradictory; ",
-           "relax the clamp or drop the box_include entry.", call. = FALSE)
+           " but a limit (variance_low, P_low, P_upp, phi_low or phi_upp) excludes it from the box. ",
+           "The settings are contradictory; widen that limit or drop the 'box_include' entry.", call. = FALSE)
     }
   }
   # Every limit and the estimate must be finite. The settings were checked

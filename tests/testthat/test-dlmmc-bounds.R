@@ -123,3 +123,16 @@ test_that("DLMMCTest itself rejects a bad eps before reporting a result", {
     DLMMCTest(y, p = 1, control = list(N = 9, eps = -0.1)),
     "non-negative")
 })
+
+test_that("phi_low and phi_upp: one number applies to every coefficient, a vector to each", {
+  mdl <- .dlmmc_mdl(phi = c(0.5, -0.2, 0.1))
+  one <- DLMMC_bounds(mdl, .dlmmc_con(0.4, phi_low = -0.3, phi_upp = 0.7))
+  expect_equal(one$theta_low, pmax(mdl$phi - 0.4, -0.3))
+  expect_equal(one$theta_upp, pmin(mdl$phi + 0.4, 0.7))
+  expect_identical(one, DLMMC_bounds(mdl, .dlmmc_con(0.4, phi_low = rep(-0.3, 3), phi_upp = rep(0.7, 3))))
+  each <- DLMMC_bounds(mdl, .dlmmc_con(0.4, phi_low = c(0.2, -0.5, -0.1), phi_upp = c(0.6, 0.1, 0.45)))
+  expect_equal(each$theta_low, c(0.2, -0.5, -0.1))
+  expect_equal(each$theta_upp, c(0.6, 0.1, 0.45))
+  expect_error(DLMMC_bounds(mdl, .dlmmc_con(0.4, phi_upp = c(0.7, 0.7))), "'phi_upp' must be one number or have one entry per autoregressive coefficient \\(3\\)")
+  expect_error(DLMMC_bounds(mdl, .dlmmc_con(0.4, phi_low = rep(-0.9, 6))), "'phi_low' must be one number")
+})

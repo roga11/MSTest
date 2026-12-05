@@ -136,8 +136,10 @@ DLMCTest <- function(Y, p, control = list()){
 DLMMC_bounds <- function(mdl_h0, con){
   theta_0 <- mdl_h0$phi
   eps <- .validate_mmc_eps(con$eps, length(theta_0), fn_name = "DLMMC_bounds", method = con$optim_type)
-  con$phi_low <- .validate_box_control(con$phi_low, "phi_low", "DLMMC_bounds")
-  con$phi_upp <- .validate_box_control(con$phi_upp, "phi_upp", "DLMMC_bounds")
+  # phi_low and phi_upp: one number for all autoregressive coefficients, or one
+  # per coefficient
+  con$phi_low <- .validate_box_control(con$phi_low, "phi_low", "DLMMC_bounds", n = length(theta_0))
+  con$phi_upp <- .validate_box_control(con$phi_upp, "phi_upp", "DLMMC_bounds", n = length(theta_0))
   # ----- Define lower & upper bounds for MMC search
   theta_low <- theta_0 - eps
   theta_upp <- theta_0 + eps
@@ -154,10 +156,10 @@ DLMMC_bounds <- function(mdl_h0, con){
     theta_upp <- pmax(c(theta_upp), c(theta_0) + 2*se)
   }
   if (is.null(con$phi_low)==FALSE){
-    theta_low <- apply(cbind(as.matrix(theta_low),as.matrix(con$phi_low)), 1, function(x) max(x))
+    theta_low <- pmax(theta_low, con$phi_low)
   }
   if (is.null(con$phi_upp)==FALSE){
-    theta_upp <- apply(cbind(as.matrix(theta_upp),as.matrix(con$phi_upp)), 1, function(x) min(x))
+    theta_upp <- pmin(theta_upp, con$phi_upp)
   }
   # ----- output
   # Same rationale as MMC_bounds(): theta_low, theta_upp and theta_0 should all be
@@ -216,8 +218,8 @@ DLMMC_bounds <- function(mdl_h0, con){
 #'   \item CI_union: Boolean indicator determining if union between \code{eps} and confidence interval is used to determine lower and upper bound on consistent set considered for nuisance parameter space. If \code{TRUE} union is used and if \code{FALSE} only \code{eps} is used. A coefficient whose standard error is not finite falls back to \code{eps} alone for that coefficient only; other coefficients still use the union. Default is \code{FALSE}.       
 #'   \item lambda: Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
 #'   \item stationary_ind: Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
-#'   \item phi_low: Vector with lower bound for autoregressive parameters when optimizing. Default is \code{NULL}.
-#'   \item phi_upp: Vector with upper bound for autoregressive parameters when optimizing. Default is \code{NULL}.
+#'   \item phi_low: Lower bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
+#'   \item phi_upp: Upper bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
 #'   \item optim_type: String determining type of numerical optimization algorithm to use. Available options are: \code{\link[pso]{pso}}, \code{\link[GenSA]{GenSA}}, \code{\link[GA]{GA}}. Default is \code{\link[pso]{pso}}.
 #'   \item silence: Boolean indicator determining if optimization updates should be silenced if \code{TRUE} or not if \code{FALSE}. Default is \code{FALSE}.
 #'   \item threshold_stop: Numeric value determining the maximum possible p-value attainable. Default is \code{1}.

@@ -60,8 +60,8 @@ MMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
   \item CI_union: Boolean determining if union of set determined by \code{eps} and confidence set should be used to define consistent set for search. Default is \code{TRUE}.
   \item lambda: Double determining penalty on nonlinear constraint. Default is \code{100}.
   \item stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-  \item phi_low: Vector with lower bound for autoregressive parameters when optimizing. Default is \code{NULL}.
-  \item phi_upp: Vector with upper bound for autoregressive parameters when optimizing. Default is \code{NULL}.
+  \item phi_low: Lower bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
+  \item phi_upp: Upper bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
   \item P_low: Value with lower bound for transition probabilities when optimizing. Default is \code{0}.
   \item P_upp: Value with upper bound for transition probabilities when optimizing. Default is \code{1}.
   \item variance_low: Lower limit of a variance in the set of parameter values searched. When the interval around an estimated variance (from \code{eps} or \code{CI_union}) would reach zero or below, its lower end is set to \code{variance_low} times the estimate. Value between \code{0} and \code{1}; default is \code{0.01}. This is a limit of the search box only. It is separate from the floor imposed on the variances when a model is estimated, which is the setting \code{variance_constraint} of the model controls (\code{mdl_h0_control}, \code{mdl_h1_control}).

@@ -522,8 +522,11 @@ MMC_bounds <- function(mdl_h0, con){
   theta_0   <- mdl_h0$theta
   k0        <- mdl_h0$k
   eps <- .validate_mmc_eps(con$eps, length(theta_0), method = con$type)
-  con$phi_low <- .validate_box_control(con$phi_low, "phi_low", "MMC_bounds")
-  con$phi_upp <- .validate_box_control(con$phi_upp, "phi_upp", "MMC_bounds")
+  # phi_low and phi_upp: one number for all autoregressive coefficients, or one
+  # per coefficient
+  n_phi <- if (mdl_h0$p > 0) sum(mdl_h0$theta_phi_ind == 1) else NULL
+  con$phi_low <- .validate_box_control(con$phi_low, "phi_low", "MMC_bounds", n = n_phi)
+  con$phi_upp <- .validate_box_control(con$phi_upp, "phi_upp", "MMC_bounds", n = n_phi)
   con$P_low   <- .validate_box_control(con$P_low, "P_low", "MMC_bounds")
   con$P_upp   <- .validate_box_control(con$P_upp, "P_upp", "MMC_bounds")
   con$variance_constraint <- .validate_box_control(con$variance_constraint, "variance_constraint", "MMC_bounds", allow_null = FALSE)
@@ -567,10 +570,10 @@ MMC_bounds <- function(mdl_h0, con){
     # autoregressive coefficients stay within [phi_low, phi_upp], when given
     phi_ind <- mdl_h0$theta_phi_ind
     if (is.null(con$phi_low)==FALSE){
-      theta_low[phi_ind==1] <- apply(cbind(as.matrix(theta_low[phi_ind==1]),as.matrix(con$phi_low)), 1, function(x) max(x))
+      theta_low[phi_ind==1] <- pmax(theta_low[phi_ind==1], con$phi_low)
     }
     if (is.null(con$phi_upp)==FALSE){
-      theta_upp[phi_ind==1] <- apply(cbind(as.matrix(theta_upp[phi_ind==1]),as.matrix(con$phi_upp)), 1, function(x) min(x))
+      theta_upp[phi_ind==1] <- pmin(theta_upp[phi_ind==1], con$phi_upp)
     }
   }
   # ----- Stretch to the boundary (box_boundary = "union"), made after the
@@ -662,8 +665,8 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item CI_union: Boolean determining if union of set determined by \code{eps} and confidence set should be used to define consistent set for search. Default is \code{TRUE}.
 #'   \item lambda: Double determining penalty on nonlinear constraint. Default is \code{100}.
 #'   \item stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
-#'   \item phi_low: Vector with lower bound for autoregressive parameters when optimizing. Default is \code{NULL}.
-#'   \item phi_upp: Vector with upper bound for autoregressive parameters when optimizing. Default is \code{NULL}.
+#'   \item phi_low: Lower bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
+#'   \item phi_upp: Upper bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
 #'   \item P_low: Value with lower bound for transition probabilities when optimizing. Default is \code{0}.
 #'   \item P_upp: Value with upper bound for transition probabilities when optimizing. Default is \code{1}.
 #'   \item variance_low: Lower limit of a variance in the set of parameter values searched. When the interval around an estimated variance (from \code{eps} or \code{CI_union}) would reach zero or below, its lower end is set to \code{variance_low} times the estimate. Value between \code{0} and \code{1}; default is \code{0.01}. This is a limit of the search box only. It is separate from the floor imposed on the variances when a model is estimated, which is the setting \code{variance_constraint} of the model controls (\code{mdl_h0_control}, \code{mdl_h1_control}).

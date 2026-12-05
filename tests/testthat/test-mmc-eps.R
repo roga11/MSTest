@@ -170,3 +170,24 @@ test_that("MMCLRTest itself rejects a bad eps before any simulation or search", 
     MMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(N = 9, mc_seed = 4141, eps = -0.1)),
     "non-negative")
 })
+
+test_that("phi_low and phi_upp: one number applies to every coefficient, a vector to each", {
+  set.seed(31)
+  y <- as.matrix(stats::arima.sim(list(ar = c(0.4, 0.2)), 200))
+  fit <- ARmdl(y, p = 2)
+  est <- as.numeric(fit$theta); ph <- which(fit$theta_phi_ind == 1)
+  con <- utils::modifyList(.eps_con(0.6), list(type = "pso"))
+  free <- MMC_bounds(fit, con)
+  one <- MMC_bounds(fit, utils::modifyList(con, list(phi_low = -0.1, phi_upp = 0.8)))
+  expect_equal(one$theta_low[ph], pmax(est[ph] - 0.6, -0.1))
+  expect_equal(one$theta_upp[ph], pmin(est[ph] + 0.6, 0.8))
+  expect_identical(one$theta_low[-ph], free$theta_low[-ph])          # other parameters untouched
+  expect_identical(one$theta_upp[-ph], free$theta_upp[-ph])
+  expect_identical(one, MMC_bounds(fit, utils::modifyList(con, list(phi_low = c(-0.1, -0.1), phi_upp = c(0.8, 0.8)))))
+  each <- MMC_bounds(fit, utils::modifyList(con, list(phi_low = c(0, -0.3), phi_upp = c(0.9, 0.7))))
+  expect_equal(each$theta_low[ph], pmax(est[ph] - 0.6, c(0, -0.3)))
+  expect_equal(each$theta_upp[ph], pmin(est[ph] + 0.6, c(0.9, 0.7)))
+  expect_error(MMC_bounds(fit, utils::modifyList(con, list(phi_upp = c(0.9, 0.9, 0.9)))),
+               "'phi_upp' must be one number or have one entry per autoregressive coefficient \\(2\\)")
+  expect_error(MMC_bounds(fit, utils::modifyList(con, list(phi_low = rep(-0.9, 4)))), "'phi_low' must be one number")
+})

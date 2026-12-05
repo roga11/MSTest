@@ -1,3 +1,15 @@
+# MSTest 0.1.9.9021
+
+## Fixes
+
+* `MMCLRTest()` and `DLMMCTest()`: with two or more autoregressive
+  coefficients, a single number given for `phi_low` or `phi_upp` stopped with
+  an error about matrix dimensions. A single number is now applied to every
+  coefficient; a vector must have one entry per coefficient, and any other
+  length is an error that names the setting.
+* Two error messages of `MMC_bounds()` were reworded (a value requested in
+  `box_include` that a limit excludes; a box that does not reach the boundary).
+
 # MSTest 0.1.9.9020
 
 Summary of what changes in results. Models with one series: estimates change
