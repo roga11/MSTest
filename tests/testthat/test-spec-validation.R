@@ -30,7 +30,7 @@ test_that("init_theta must have the length its model implies", {
   y2 <- matrix(rnorm(400), 200, 2)
   ct <- list(msmu = FALSE, msvar = TRUE, getSE = FALSE)
   # The transition block is kept valid throughout, so only the length is wrong and
-  # the pre-existing transition-matrix check cannot be what fires.
+  # the check of the transition matrix cannot be the one that fires.
   vecP <- c(0.9, 0.1, 0.2, 0.8)
   # MSAR(1), k = 2, common mean: mu(1) + phi(1) + sigma(2) + vec(P)(4) = 8
   th9 <- c(rep(0.3, 5), vecP)

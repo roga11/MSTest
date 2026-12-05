@@ -1,7 +1,9 @@
-# Regression cells for the Phase-1 simulation-path fixes that test-mdledit-P.R does not reach:
-# the column-sum gate (2), MSVARXmdl's $Z (3), the univariate hidden-Markov sigma shape (4),
-# exogenous regressors in simulated hidden-Markov draws (5), the non-finite-P simulator guard (6),
-# the control-name leak (7) and the "no admissible candidate" guard.
+# What the simulators receive from a fitted or edited model, beyond the transition
+# matrix (tested in test-mdledit-P.R): the column-sum check of a candidate, the
+# regressors of MSVARXmdl, the shape of the variances of a univariate hidden
+# Markov model, regressors in simulated hidden Markov samples, the rejection of
+# a non-finite transition matrix, settings passed to a one-regime null, and the
+# error when the search box admits no candidate.
 
 P2 <- cbind(c(0.90, 0.10), c(0.15, 0.85))
 

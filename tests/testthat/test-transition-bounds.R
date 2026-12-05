@@ -66,7 +66,7 @@ test_that("the bound is imposed under MLE", {
   lo <- rep(-Inf, 8); lo[5:8] <- 0.2
   mb <- fit(getSE = FALSE, transition_constraint = 0.15, mle_theta_low = lo)
   expect_true(all(mb$P >= 0.2 - 1e-8))
-  # ... and are respected on the starting-value path as well (they used to be dropped there)
+  # ... and are respected when starting values are supplied as well
   mu <- suppressWarnings(HMmdl(tb_h, 2, NULL, list(method = "MLE", getSE = FALSE, mle_theta_low = lo,
                                                init_theta = as.numeric(u$theta))))
   expect_true(all(mu$P >= 0.2 - 1e-8))

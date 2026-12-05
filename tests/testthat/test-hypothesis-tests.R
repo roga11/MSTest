@@ -43,8 +43,8 @@ test_that("LMCLRTest returns a valid p-value", {
   # Well-separated regimes so the 2-regime fit reliably beats the 1-regime fit.
   y <- simuMSAR(list(n = 300, mu = c(0, 10), sigma = c(1, 1), phi = c(0.5),
                      k = 2, P = rbind(c(0.9, 0.1), c(0.1, 0.9))))$y
-  # Since the warm-start/cap policy, a poor H1 optimum can no longer abort the
-  # test with a "negative LRT_0" error: the statistic is floored at 0.
+  # A poorly optimized alternative cannot stop the test: a negative statistic
+  # is set to 0.
   out <- LMCLRTest(y, p = 1, k0 = 1, k1 = 2,
                    control = list(N = 19,
                                   mdl_h0_control = list(const = TRUE, getSE = FALSE),
@@ -62,8 +62,8 @@ test_that("MMCLRTest returns a valid p-value (guards fixed-S0 and NaN-penalty fi
   # Well-separated regimes so the 2-regime fit reliably beats the 1-regime fit.
   y <- simuMSAR(list(n = 200, mu = c(0, 10), sigma = c(1, 1), phi = c(0.5),
                      k = 2, P = rbind(c(0.9, 0.1), c(0.1, 0.9))))$y
-  # Since the warm-start/cap policy, a poor H1 optimum can no longer abort the
-  # test with a "negative LRT_0" error: the statistic is floored at 0.
+  # A poorly optimized alternative cannot stop the test: a negative statistic
+  # is set to 0.
   out <- MMCLRTest(y, p = 1, k0 = 1, k1 = 2,
                    control = list(N = 19, eps = 0.1, CI_union = FALSE, type = "GenSA",
                                   threshold_stop = 0.1, maxit = 5, silence = TRUE, mc_seed = 42,

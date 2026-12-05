@@ -38,7 +38,7 @@ test_that(".mmc_derived_P_index derives the largest entry of each column, one pe
 })
 
 test_that("the derived choice is frozen: it does not change if theta changes after the call", {
-  # D2.1: the map is computed ONCE from theta_0 and frozen for the whole search, not
+  # The map is computed ONCE from theta_0 and kept for the whole search, not
   # recomputed per candidate. This test pins that the helper itself has no hidden state
   # that would make a second call see a different theta -- i.e. it is a pure function
   # of its arguments, so freezing it is the caller's responsibility (done once in
@@ -66,11 +66,10 @@ test_that("a fixed coordinate is never chosen as the derived entry", {
 })
 
 test_that("a column with every entry fixed is skipped (NA), not derived", {
-  # This used to assert an error: when no caller pinned whole columns, a fully
-  # fixed column could only be a mistake. The boundary face search pins the
-  # absorbing column deliberately (its values sum to 1 by construction,
-  # asserted once where they are built), so the helper now marks such a column
-  # NA and the reassembly/feasibility layers skip it.
+  # The boundary "face" search fixes every entry of the absorbing column (its
+  # values sum to 1 by construction, checked once where they are built). The
+  # helper marks such a column NA, and the reassembly and admissibility steps
+  # skip it.
   k0 <- 2
   fx <- .make_theta_P(k0, other_len = 0, seed = 11)
   col1 <- MSTest:::.mmc_derived_P_index(fx$theta, fx$theta_P_ind, k0)$pos_mat[, 1]

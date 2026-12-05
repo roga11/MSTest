@@ -51,3 +51,26 @@ test_that("MMCLRTest and the augmented tests apply the same rule", {
   expect_true(all(a$val$LRN_fix >= 0) && mean(a$val$LRN_fix == 0) > 0.5)
   expect_true(any(grepl("simulated LR statistics were negative", a$w)))
 })
+
+test_that("a null with several regimes is never taken below the one-regime model", {
+  # A one-regime model is a special case of a model with two regimes, so the
+  # log-likelihood of the null is at least that of the one-regime fit. The null
+  # is deliberately under-optimized here (one EM iteration from one random
+  # start), which leaves its log-likelihood far below the one-regime value; the
+  # statistic must be computed from the one-regime value, for the observed
+  # sample and for every simulated sample.
+  set.seed(21)
+  y <- simuAR(list(n = 120, mu = 0, sigma = 1, phi = 0.3))$y
+  out <- suppressWarnings(LMCLRTest(y, p = 1, k0 = 2, k1 = 3,
+           control = list(N = N_SIM, mc_seed = 5, init_method = "random",
+                          mdl_h0_control = list(maxit = 1, use_diff_init = 1, em_best_iterate = FALSE, getSE = FALSE),
+                          mdl_h1_control = list(use_diff_init = 3, getSE = FALSE))))
+  lin <- ARmdl(y, 1, control = list(getSE = FALSE))
+  raw <- -2 * (out$mdl_h0$logLike - out$mdl_h1$logLike)
+  expect_gt(lin$logLike, out$mdl_h0$logLike + 50)          # the null fit is far below the one-regime fit
+  expect_equal(as.numeric(out$LRT_0), -2 * (lin$logLike - out$mdl_h1$logLike), tolerance = 1e-10)
+  expect_lt(as.numeric(out$LRT_0), raw / 10)
+  # simulated samples: with the same rule their statistics are of the same order
+  # as the observed one, not in the hundreds
+  expect_true(all(out$LRN >= 0) && max(out$LRN) < 100)
+})

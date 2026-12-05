@@ -1,9 +1,10 @@
-# Phase 3: canonicalize_regimes() relabels a fitted model's regimes in ascending
-# persistence order. Estimation is label-permutation invariant, and the simulators
-# always start a chain in state 1, so a burnin = 0 simulation (the transient-start
-# convention the boundary-augmented test needs) is decisive: if the fitted state 1
-# happens to be the absorbing regime, every simulated null draw starts absorbed and
-# never visits the transient regime. This is a manual test, never automatic.
+# canonicalize_regimes() relabels the regimes of a fitted model in ascending order
+# of persistence. Estimation does not depend on how regimes are labelled, but the
+# boundary procedures start every simulated path in the first regime with no
+# burn-in: if the first fitted regime were the absorbing one, every simulated
+# path would start absorbed and never visit the other regime. The function is
+# called by those procedures and is available to the user; it is never applied
+# to an ordinary fit.
 
 .canon_swap_fit <- function(seed, near_absorbing = FALSE){
   set.seed(seed)
@@ -70,10 +71,10 @@ test_that("every field is permuted (or invariant) correctly on a real, non-canon
   # scratch, not merely carried over.
   mdl_for_ll <- list(y = m2$y, q = 2L, msmu = TRUE, msvar = TRUE, exog = FALSE)
   ll <- MSTest:::logLike_HMmdl(matrix(as.numeric(m2$theta), ncol = 1), mdl_for_ll, 2L)
-  expect_lt(abs(ll - m$logLike), 2.3e-13 + 1e-9)   # spec's own verified tolerance, plus slack
+  expect_lt(abs(ll - m$logLike), 2.3e-13 + 1e-9)   # rounding error of the re-evaluation
 })
 
-test_that("standard errors and the Hessian (M3-1) permute correctly, including idempotence", {
+test_that("standard errors and the Hessian permute correctly, and relabelling twice changes nothing", {
   skip_on_cran()
   m <- .canon_swap_fit(23)
   m$control$getSE <- TRUE

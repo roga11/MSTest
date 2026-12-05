@@ -1,6 +1,6 @@
 # DLMMC_bounds() mirrors MMC_bounds()'s guards: a non-finite standard error only
-# falls back to eps for that ONE coefficient, not the whole box (previously all-or-
-# nothing, via all(is.finite(phiSE))); 'eps' may be a per-coefficient vector; and the
+# falls back to eps for that ONE coefficient, not for the whole box; 'eps' may be
+# a per-coefficient vector; and the
 # box must never invert or exclude the fitted phi.
 
 .dlmmc_mdl <- function(phi = c(0.5, -0.2), se = c(0.05, 0.05)){
@@ -53,11 +53,10 @@ test_that("eps = 0 is valid: a zero-width box with no optimizer specified, nudge
 })
 
 test_that("a non-finite SE on one coefficient only costs that coefficient the CI union", {
-  # The actual E3 fix: pre-fix, all(is.finite(phiSE)) would skip the union for BOTH
-  # coefficients because of coefficient 2's NA. Post-fix, coefficient 1 still gets
-  # the wider of eps and 2*SE; only coefficient 2 falls back to eps alone.
-  # se[1] = 0.2 so 2*se = 0.4 > eps = 0.1: the union must actually widen coefficient 1,
-  # not merely tie eps (0.05 would leave 2*se == eps, unable to distinguish the fix).
+  # Coefficient 2 has no standard error. Coefficient 1 must still get the wider
+  # of eps and 2*SE; only coefficient 2 falls back to eps alone.
+  # se[1] = 0.2 so 2*se = 0.4 > eps = 0.1: the union really widens coefficient 1
+  # (with se = 0.05, 2*se would equal eps and the test could not tell).
   mdl <- .dlmmc_mdl(phi = c(0.5, -0.2), se = c(0.2, NA_real_))
   out <- DLMMC_bounds(mdl, .dlmmc_con(0.1, CI_union = TRUE))
   expect_equal(out$theta_low[1], 0.5 - 2 * 0.2)  # 2*se=0.4 > eps=0.1: union widens coefficient 1

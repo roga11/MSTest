@@ -1,14 +1,13 @@
-# CHP (2014) parameter stability test. The switching-mean-only path (msvar =
-# FALSE) was already correct; these tests pin it to exact values so the
-# msvar = TRUE rewrite below cannot regress it. The switching-mean-and-
-# variance path (msvar = TRUE) had three defects, none previously fixed:
-#   1. the accumulated mu2t total was halved along with the new term being
-#      added to it, not just the new term itself;
-#   2. the recursive cross term started one sample point too late;
-#   3. the random direction vector h was normalized by taking the elementwise
-#      reciprocal of each component instead of dividing by the sum of squares,
-#      which changes h's direction, not just its scale.
-# Verified against Carrasco, Hu & Ploberger (2014), Table III (p. 782), using
+# Parameter stability test of Carrasco, Hu and Ploberger (2014), with a
+# switching mean only (msvar = FALSE) and with a switching mean and variance
+# (msvar = TRUE). Three steps of the second case are easy to get wrong and are
+# pinned by these tests:
+#   1. only the new term added to the accumulated second-derivative term is
+#      halved, not the accumulated total;
+#   2. the recursive cross term starts at the second sample point;
+#   3. the random direction vector h is divided by its sum of squares (dividing
+#      each component by its own square changes the direction of h).
+# The statistics are compared with Carrasco, Hu and Ploberger (2014), Table III (p. 782), using
 # the package's own hamilton84GNP and chp10GNP datasets -- the same two GNP
 # series (Hamilton's original and the extended series) the paper itself uses.
 

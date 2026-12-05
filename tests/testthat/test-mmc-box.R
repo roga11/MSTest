@@ -74,7 +74,7 @@ test_that("box_include is a two-sided hull: covers the point when the ordinary i
   expect_equal(b$theta_upp[phi_pos], unname(fit$theta[phi_pos]) + 0.02, tolerance = 1e-12)
 })
 
-test_that("unit-root MMC end-to-end: box_include + non-binding phi_upp, no E7, diagnostics", {
+test_that("unit-root MMC end-to-end: box_include with a loose phi_upp, estimate inside the box, diagnostics", {
   skip_on_cran()
   fake_pval()
   fit <- ARmdl(y_ur, p = 1, control = list(getSE = TRUE, const = TRUE))

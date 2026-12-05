@@ -1,17 +1,16 @@
-# Regression test for the DL-MMC stationarity-penalty sign.
+# Sign of the stationarity penalty in the maximized moment-based test (DLMMCTest).
 #
-# Background: DLMMCpval_fun applies a penalty (lambda) to non-stationary
-# candidate parameters so the optimizer avoids them. The penalty must be
-# signed so that it REPELS the optimizer (it is a constraint, not an optimum),
-# matching the convention used in MMCLRpval_fun. A previous sign error made the
-# penalty an ATTRACTOR: when the nuisance search box extended past the
+# DLMMCpval_fun gives a penalty (lambda) to non-stationary candidate parameters
+# so that the optimizer avoids them. The penalty must make such a candidate
+# worse than any stationary one, as in MMCLRpval_fun. With the opposite sign
+# the optimizer would be drawn to it: when the search box extends past the
 # stationarity boundary (phi + eps > 1, which happens when a linear AR model is
-# fit to mean-switching data and the OLS estimate is close to 1), the optimizer
-# selected the non-stationary candidate and returned the raw penalty constant
+# fitted to data with a switching mean and the estimate is close to 1), it
+# would select the non-stationary candidate and return the penalty constant
 # (e.g. 100) as the "p-value".
 #
-# This test constructs exactly that situation and asserts the returned p-values
-# are valid probabilities in [0, 1] for every available optimizer.
+# The test builds that situation and checks that the returned p-values are
+# probabilities in [0, 1] for every optimizer.
 
 make_trigger_data <- function(seed = 12345) {
   # Mean-switching MS-AR data; the linear AR(1) null fit exhibits spurious

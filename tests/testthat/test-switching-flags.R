@@ -1,8 +1,9 @@
 # The alternative model of a Monte Carlo LR test inherits a switching restriction
-# stated for the null, so the test varies the regime count alone. Without this the
-# alternative was fitted with a switching mean while its warm start was built for a
-# common one, the warm start was discarded for the observed data only, and the
-# observed statistic was then computed by a different rule from the simulated ones.
+# stated for the null, so the test varies the number of regimes alone. Otherwise
+# the alternative would be fitted with a switching mean while its warm start is
+# built for a common one; the warm start would be discarded for the observed data
+# only, and the observed statistic computed by a different rule from the
+# simulated ones.
 
 test_that("a restriction stated only for the null is inherited, with a warning", {
   h0 <- list(msmu = FALSE, msvar = TRUE)
@@ -63,7 +64,7 @@ test_that("the alternative is estimated with the inherited restriction", {
 
   # stating it on both sides is the same test, and says nothing about inheriting.
   # Only that warning is asserted absent: the call emits unrelated ones about
-  # control names, which are a separate, pre-existing matter.
+  # control names, which are a separate matter.
   set.seed(6006)
   got2 <- catch(LMCLRTest(S$y, p = 0, k0 = 2, k1 = 3,
                           control = c(base, list(mdl_h0_control = c(mdl_ct, list(msmu = FALSE, msvar = TRUE)),
@@ -93,10 +94,10 @@ test_that("warm start length matches the alternative under a restricted null", {
 })
 
 test_that("warm starts of the wrong length are reported, not silently dropped", {
-  # The assertion that makes the fix durable. The flags are only a proxy; what has
-  # to hold is that a warm start has the length the alternative expects. Simulated
-  # here by making the warm-start builder return a vector for a different parameter
-  # space, which is the shape any future drift in the resolution rule would take.
+  # What has to hold is that a warm start has the length the alternative
+  # expects; the switching flags are only how that is arranged. Here the function
+  # that builds warm starts is made to return a vector for a different parameter
+  # space, and the test function must report it.
   skip_on_cran()
   skip_if_not_installed("testthat", "3.2.0")
   set.seed(6008)

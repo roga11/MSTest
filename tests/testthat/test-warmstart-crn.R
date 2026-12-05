@@ -1,5 +1,7 @@
-# Tests for the pre-simulation-freeze changes (v0.2.0):
-# warm-start embeddings, LR >= 0 policy, CRN seeding, control-merge fix.
+# Machinery shared by LMCLRTest() and MMCLRTest(): warm starts of the
+# alternative built from the null fit, the rule that a negative likelihood-ratio
+# statistic is set to 0, common random numbers across the search of MMCLRTest(),
+# the internal seeds, and the merging of user settings with the defaults.
 
 valid_pval <- function(p) is.finite(p) && p >= 0 && p <= 1
 
@@ -107,12 +109,12 @@ test_that("LMCLRTest warm-start default: LRT_0 >= 0, valid p-value, reproducible
   expect_gte(as.numeric(a$LRT_0), as.numeric(d$LRT_0) - 1e-8)
 })
 
-test_that("MMCLRTest control-merge fix: sublist without getSE no longer crashes", {
+test_that("MMCLRTest: a model control that omits getSE is merged with the defaults", {
   skip_on_cran()
   # the simulated p-value is not what is tested: a fixed function stands in for it
   fake_pval()
-  # Regression for the zero-length-logical crash: a user-supplied mdl_h0_control
-  # that omits getSE previously made the CI_union check error out.
+  # A user-supplied mdl_h0_control without getSE must not make the CI_union
+  # check fail (it would test a value of length zero).
   expect_error(
     suppressWarnings(
       MMCLRTest(y_uni, p = 1, k0 = 1, k1 = 2,

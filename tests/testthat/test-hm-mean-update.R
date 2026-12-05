@@ -1,4 +1,4 @@
-# Regression tests for the hidden-Markov EM mean update: the M-step for mu must be
+# Mean update of the EM algorithm for hidden Markov models: the M-step for mu must be
 # the exact conditional maximizer of Q given the previous betaZ and sigma. Covers the
 # common-mean (precision-weighted) branch, the switching-mean branch, the exogenous
 # adjustment, and the degenerate-regime fallback.

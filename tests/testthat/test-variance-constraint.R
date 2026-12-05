@@ -95,7 +95,7 @@ test_that("with the relative rule a fit does not depend on the units of a series
   expect_gt(abs(d), 1)
 })
 
-test_that("a series on a small scale no longer breaks nesting", {
+test_that("with a series on a small scale the two-regime fit is at least as good as the one-regime fit", {
   set.seed(5)
   y1 <- rnorm(200)
   Y <- cbind(y1, 1e-2 * (0.5 * y1 + rnorm(200)))

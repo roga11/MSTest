@@ -1,10 +1,8 @@
-# Phase 4: MMC_bounds()'s 'eps' control accepts a scalar (recycled to every
-# coordinate, the original default behaviour, unchanged) or a vector of length
-# length(theta_0), so the search half-width can differ per parameter. The bounds
-# arithmetic already vectorizes by ordinary recycling either way, so this is mostly
-# validation: reject a length that isn't exactly 1 or length(theta_0) -- a length
-# that merely divides it evenly would otherwise recycle silently, with no warning,
-# which is the actual failure mode a per-block user is likely to hit.
+# The 'eps' setting of MMC_bounds(): a single number (used for every parameter)
+# or a vector with one entry per parameter, so the half-width of the search
+# interval can differ by parameter. Most of what is tested is validation: a
+# length other than 1 or length(theta_0) is an error, because a length that
+# divides length(theta_0) evenly would otherwise be recycled without a warning.
 
 .eps_mdl <- function(k0 = 2L, other_len = 3, seed = 1){
   set.seed(seed)
@@ -29,9 +27,8 @@ test_that("a scalar eps reproduces the documented default behaviour, unchanged",
 
 test_that("a vector eps produces hand-computed per-coordinate bounds", {
   mdl <- .eps_mdl()
-  # Small enough on the P block (theta = ...,0.9,0.1,0.1,0.9) that the pre-existing,
-  # unrelated P_low/P_upp = [0,1] admissible-region clamp never fires -- that clamp
-  # is exercised deliberately in its own test below.
+  # Small enough on the P block (theta = ...,0.9,0.1,0.1,0.9) that the limits
+  # P_low/P_upp = [0,1] never act; they are tested separately below.
   ev <- c(0.05, 0.2, 0.01, 0.03, 0.03, 0.03, 0.03)
   out <- MMC_bounds(mdl, .eps_con(ev))
   expect_equal(out$theta_low, as.numeric(mdl$theta) - ev)

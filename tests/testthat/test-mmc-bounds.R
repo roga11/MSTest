@@ -67,8 +67,8 @@ test_that("MMCLRTest itself surfaces the theta_0-outside-box error, not just an 
   set.seed(9002)
   y <- matrix(rnorm(150), 150, 1)
   # phi_upp below the fitted phi but above the natural eps-based lower bound: box is
-  # not inverted, but the fitted phi is excluded from it. This is the D4 repro
-  # recorded in CLAUDE.md's history (pso used to silently seed outside the box).
+  # not inverted, but the fitted phi is excluded from it (pso would otherwise
+  # start its search outside the box without saying so).
   fit0 <- ARmdl(y, p = 1, control = list(getSE = FALSE))
   phi_hat <- fit0$phi
   expect_error(

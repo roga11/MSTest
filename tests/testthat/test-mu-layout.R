@@ -1,7 +1,6 @@
 # Regime means are reported as a (k x q) matrix with regimes in rows, and the
-# reported standard deviation is a standard deviation. Neither was covered before:
-# the packaged tests exercised only configurations where the layout defect cannot
-# appear (one series, or a switching mean).
+# reported standard deviation is a standard deviation. The layout can only go
+# wrong with several series and a common mean, so those are the cases tested.
 
 test_that("the regime-mean helper inverts the packing the estimator uses", {
   # Fit-free: build theta with unmistakable values and compare against the C++
@@ -39,8 +38,8 @@ test_that("a non-switching mean is reported identically across regimes", {
   skip_on_cran()
   set.seed(5150)
   Tn <- 250
-  # per-series distinct levels: a common mean that is the same in every series is a
-  # fixed point of the layout defect and cannot detect it
+  # a different level in each series: with the same level in every series a
+  # wrong layout would give the same numbers and go unnoticed
   S <- simuHMM(list(n = Tn, q = 2, k = 2, mu = rbind(c(4, 11), c(4, 11)),
                     sigma = list(diag(2), 2 * diag(2)),
                     P = cbind(c(.9, .1), c(.15, .85))))

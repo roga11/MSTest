@@ -216,8 +216,8 @@ test_that("aBfixLMCTest generalizes over transient regimes (k0 = 3)", {
 
 test_that("p = 0 testing path: k0 = 2 (hidden Markov) null runs through LMCLRTest", {
   skip_on_cran()
-  # the regression test the Gate B work requested: the p = 0 path with a
-  # k0 >= 2 null (differenced boundary-style data) must run end to end
+  # the path without lags with a null of two regimes (the case the differenced
+  # component of an augmented test produces) must run end to end
   set.seed(33)
   y_hm <- as.matrix(simuHMM(list(n = 150, k = 2, mu = as.matrix(c(-1, 1.5)),
                                  sigma = list(as.matrix(2), as.matrix(1)), q = 1,
