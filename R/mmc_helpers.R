@@ -1,5 +1,6 @@
 # Helpers of MMCLRTest() and MMC_bounds(): first the helpers for the steps of
-# MMCLRTest(), then the utilities for the search box and the search vector.
+# MMCLRTest(), then the utilities for the search box and the search vector,
+# then the helpers for the steps of MMC_bounds().
 
 # Settings of MMCLRTest(): default values, the values given by the user, and
 # every check that needs no estimation. Returns the settings, the number of
@@ -805,12 +806,14 @@
 # Face-mode box: the face set alone -- rough block over R, clean block pinned
 # at its estimates, absorbing column pinned at (1, 0s). Does NOT go through
 # MMC_bounds' eps/CI construction (none of it applies here); runs the same
-# finiteness and inverted-box checks, with the in-box reference point being
-# the CLAMPED projection (theta_hat itself legitimately lies outside the face).
-.mmc_face_bounds <- function(mdl_h0, con){
+# finiteness and inverted-box checks. The estimate lies outside the face, so
+# the point that must be inside the box is the projection of the estimate on
+# the face, moved into the ranges where it falls outside them (the starting
+# point of the search).
+# 'blocks' (.mmc_boundary_blocks) and 'R' (.mmc_R_ranges) are computed by the
+# caller.
+.mmc_face_bounds <- function(mdl_h0, con, blocks, R){
   theta_0 <- mdl_h0$theta
-  blocks  <- .mmc_boundary_blocks(mdl_h0)
-  R <- .mmc_R_ranges(mdl_h0, con$boundary_R, fn_name = "MMCLRTest")
   theta_low <- as.numeric(theta_0)
   theta_upp <- as.numeric(theta_0)
   theta_low[blocks$rough_mu] <- R$mu_low
@@ -883,4 +886,210 @@
        pinned_idx = pinned_idx, pinned_vals = pinned_vals,
        proj_unclamped = proj_unclamped, proj_clamped = proj_clamped,
        seed_repair = seed_repair)
+}
+
+# ---------------------------------------------------------------------------- #
+# Steps of MMC_bounds()
+# ---------------------------------------------------------------------------- #
+
+# 'estim_union' per parameter, after checking it against 'box_include'.
+# estim_union = FALSE needs a range (or a value) in 'box_include' to replace
+# the interval around the estimate; without one it has no effect for that
+# parameter and is set back to TRUE. A single FALSE applies to the parameters
+# that have a range, with a warning when there is none; in a vector, each
+# FALSE without a range gives a warning.
+.box_resolve_estim_union <- function(est_un, single_setting, box_inc, mdl_h0){
+  if (all(est_un)) return(est_un)
+  theta_0 <- mdl_h0$theta
+  k0 <- mdl_h0$k
+  has_range <- if (is.null(box_inc)) rep(FALSE, length(theta_0)) else !is.na(box_inc$low)
+  no_range <- !est_un & !has_range
+  if (single_setting){
+    if (!any(has_range)){
+      warning("MMC_bounds: 'estim_union = FALSE' has no effect: 'box_include' gives no range, so every interval is the one built around the estimate ('eps', 'CI_union').",
+              call. = FALSE)
+    }
+  } else if (any(no_range)){
+    nm <- names(theta_0)[no_range]
+    if (is.null(nm)) nm <- paste("position", which(no_range))
+    warning("MMC_bounds: 'estim_union = FALSE' has no effect for ", paste(nm, collapse = ", "),
+            ": no range is given for it in 'box_include', so its interval is the one built around the estimate ('eps', 'CI_union').",
+            call. = FALSE)
+  }
+  est_un[no_range] <- TRUE
+  # The entries of a column of the transition matrix sum to 1, so a range for
+  # some of them is searched together with the intervals of the others. When
+  # only part of a column has estim_union = FALSE, the intervals built around
+  # the estimate for the rest can leave few or no valid columns.
+  if (k0 > 1 && any(!est_un)){
+    Ppos <- which(as.numeric(mdl_h0$theta_P_ind) == 1)
+    part <- vapply(seq_len(k0), function(j){ o <- !est_un[Ppos[((j - 1) * k0 + 1):(j * k0)]]; any(o) && !all(o) }, logical(1))
+    if (any(part)){
+      warning("MMC_bounds: 'estim_union = FALSE' is set for some but not all transition probabilities of column ",
+              paste(which(part), collapse = ", "), " of the transition matrix. The entries of a column sum to 1, so the other entries are still searched around their estimates and few candidates may be valid; give a range (with estim_union = FALSE) for every entry of the column.",
+              call. = FALSE)
+    }
+  }
+  est_un
+}
+
+# Applies 'box_include' to the intervals around the estimate. A requested
+# value or range widens the interval of its parameter where the interval does
+# not already contain it. With estim_union = FALSE the interval is replaced
+# by the range, so the estimate can lie outside the box. A requested
+# autoregressive point is also checked against the stationarity margin of the
+# null fit when the search is limited to that margin. Returns the two limits.
+.box_apply_include <- function(theta_low, theta_upp, box_inc, est_un, mdl_h0, con){
+  theta_0 <- mdl_h0$theta
+  inc_idx <- which(!is.na(box_inc$low))
+  theta_low[inc_idx] <- pmin(c(theta_low)[inc_idx], box_inc$low[inc_idx])
+  theta_upp[inc_idx] <- pmax(c(theta_upp)[inc_idx], box_inc$upp[inc_idx])
+  off_idx <- which(!est_un)
+  theta_low[off_idx] <- box_inc$low[off_idx]
+  theta_upp[off_idx] <- box_inc$upp[off_idx]
+  # A single value with estim_union = FALSE fixes the parameter at that
+  # value. GenSA does not accept an interval of zero width, so for GenSA it
+  # is widened by 1e-8 on each side, as a zero 'eps' is.
+  if (isTRUE(con$type == "GenSA")){
+    zero_w <- off_idx[box_inc$low[off_idx] == box_inc$upp[off_idx]]
+    theta_low[zero_w] <- theta_low[zero_w] - 1e-8
+    theta_upp[zero_w] <- theta_upp[zero_w] + 1e-8
+  }
+  # When the search is limited to the stationarity margin of the null fit
+  # (box_match_constraints = TRUE), a requested autoregressive point outside
+  # the margin could never be searched, so the request is an error.
+  if (isTRUE(con$box_match_constraints) && mdl_h0$p > 0 && isTRUE(mdl_h0$q == 1)){
+    sc_inc <- .validate_stationarity_constraint(con[["mdl_h0_control"]][["stationarity_constraint"]], "MMC_bounds")
+    if (sc_inc > 0){
+      phi_pos_inc <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
+      # The largest radius over the corners of the requested autoregressive
+      # range (coefficients without a request are held at the estimate). The
+      # check is made at the corners only: for more than two coefficients a
+      # point inside the range can have a slightly larger radius than every
+      # corner, and such a point is excluded during the search by the margin
+      # itself. With more than 12 coefficients given a range the corners are
+      # too many to enumerate and only the two extreme ones are checked.
+      phi_lo <- box_inc$low[phi_pos_inc]; phi_up <- box_inc$upp[phi_pos_inc]
+      phi_at <- as.numeric(theta_0)[phi_pos_inc]
+      phi_lo[is.na(phi_lo)] <- phi_at[is.na(phi_lo)]; phi_up[is.na(phi_up)] <- phi_at[is.na(phi_up)]
+      if (sum(phi_lo != phi_up) <= 12){
+        ends <- lapply(seq_along(phi_lo), function(j) unique(c(phi_lo[j], phi_up[j])))
+        corners <- as.matrix(expand.grid(ends))
+      } else {
+        corners <- rbind(phi_lo, phi_up)
+      }
+      phi_rad <- max(apply(corners, 1, .phi_companion_radius))
+      if (phi_rad > 1 - sc_inc + 1e-12){
+        stop("MMC_bounds: 'box_include' asks the search box to contain an autoregressive point with companion spectral radius ", signif(phi_rad, 6),
+             ", outside the stationarity margin (radius <= ", 1 - sc_inc, ") that 'stationarity_constraint' imposes on every fit -- contradictory controls. Set box_match_constraints = FALSE to search beyond the estimation constraint set.", call. = FALSE)
+      }
+    }
+  }
+  list(theta_low = theta_low, theta_upp = theta_upp)
+}
+
+# Stretch to the boundary for box_boundary = "union". 'blocks' gives the
+# positions of the parameters of the transient regimes and of the absorbing
+# column (.mmc_boundary_blocks), 'R' the ranges of boundary_R
+# (.mmc_R_ranges). Means, variances and transition probabilities of the
+# transient regimes get the smallest interval containing both their interval
+# so far and their range in R; where the estimation has no variance floor, the
+# lower end of a variance range is variance_low times the estimate. The
+# covariances of the transient regimes get the limits implied by the variance
+# limits. The absorbing column is extended to reach probability 1 of staying
+# and 0 of leaving. Returns the two limits.
+.box_stretch_boundary <- function(theta_low, theta_upp, theta_0, blocks, R, variance_low){
+  theta_low[blocks$rough_mu] <- pmin(theta_low[blocks$rough_mu], R$mu_low)
+  theta_upp[blocks$rough_mu] <- pmax(theta_upp[blocks$rough_mu], R$mu_upp)
+  sig_low_R <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(blocks$rough_sig_diag))
+               else variance_low * c(theta_0)[blocks$rough_sig_diag]
+  theta_low[blocks$rough_sig_diag] <- pmin(theta_low[blocks$rough_sig_diag], sig_low_R)
+  theta_upp[blocks$rough_sig_diag] <- pmax(theta_upp[blocks$rough_sig_diag], R$sig_upp)
+  # Covariances of the transient regimes: plus or minus sqrt(U_i * U_j), with
+  # U_i and U_j the upper limits of the two variances as just set. Every
+  # positive semi-definite matrix whose variances are inside the box then has
+  # its covariances inside it (Cauchy-Schwarz).
+  if (length(blocks$rough_sig_off) > 0){
+    off_bound <- sqrt(theta_upp[blocks$off_diag_i] * theta_upp[blocks$off_diag_j])
+    theta_low[blocks$rough_sig_off] <- pmin(theta_low[blocks$rough_sig_off], -off_bound)
+    theta_upp[blocks$rough_sig_off] <- pmax(theta_upp[blocks$rough_sig_off],  off_bound)
+  }
+  theta_low[blocks$trans_P_idx] <- pmin(theta_low[blocks$trans_P_idx], R$p_low)
+  theta_upp[blocks$trans_P_idx] <- pmax(theta_upp[blocks$trans_P_idx], R$p_upp)
+  theta_upp[blocks$abs_diag_idx] <- 1
+  theta_low[blocks$abs_off_idx]  <- 0
+  # The box must now contain every range of R and reach the boundary.
+  reach_ok <- all(theta_low[blocks$rough_mu] <= R$mu_low, theta_upp[blocks$rough_mu] >= R$mu_upp,
+                  theta_low[blocks$rough_sig_diag] <= sig_low_R, theta_upp[blocks$rough_sig_diag] >= R$sig_upp,
+                  theta_low[blocks$trans_P_idx] <= R$p_low, theta_upp[blocks$trans_P_idx] >= R$p_upp,
+                  theta_upp[blocks$abs_diag_idx] >= 1, theta_low[blocks$abs_off_idx] <= 0)
+  if (!isTRUE(reach_ok)){
+    stop("MMC_bounds: the boundary-stretched box failed to cover its own R ranges or the face; ",
+         "this indicates contradictory box controls.", call. = FALSE)
+  }
+  list(theta_low = theta_low, theta_upp = theta_upp)
+}
+
+# Final checks of the search box; each stops with a message naming the
+# parameters concerned.
+.box_final_checks <- function(theta_0, theta_low, theta_upp, box_inc, est_un){
+  # A value or range requested in 'box_include' must still be inside the box
+  # after the admissible limits were applied; if a limit removed it, the
+  # settings contradict each other.
+  if (!is.null(box_inc)){
+    inc_idx <- which(!is.na(box_inc$low))
+    out_inc <- inc_idx[box_inc$low[inc_idx] < c(theta_low)[inc_idx] - 1e-12 |
+                       box_inc$upp[inc_idx] > c(theta_upp)[inc_idx] + 1e-12]
+    if (length(out_inc) > 0){
+      nm <- names(theta_0)[out_inc]
+      if (is.null(nm)) nm <- paste("position", out_inc)
+      stop("MMC_bounds: 'box_include' asks for ",
+           paste(ifelse(box_inc$low[out_inc] == box_inc$upp[out_inc],
+                        sprintf("%s = %.6g", nm, box_inc$low[out_inc]),
+                        sprintf("%s in [%.6g, %.6g]", nm, box_inc$low[out_inc], box_inc$upp[out_inc])), collapse = ", "),
+           " but an admissible-region control (variance_constraint / P_low / P_upp / ",
+           "phi_low / phi_upp) excludes it from the box. The controls are contradictory; ",
+           "relax the clamp or drop the box_include entry.", call. = FALSE)
+    }
+  }
+  # Every limit and the estimate must be finite. The settings were checked
+  # before, so a non-finite entry comes from the fit of the null model; without
+  # this check the comparisons below would stop with R's own message about a
+  # missing value.
+  if (any(!is.finite(theta_low)) || any(!is.finite(theta_upp)) || any(!is.finite(theta_0))){
+    bad <- which(!is.finite(theta_low) | !is.finite(theta_upp) | !is.finite(theta_0))
+    nm  <- names(theta_0)[bad]
+    if (is.null(nm)) nm <- paste("position", bad)
+    stop("MMC_bounds: the search box is non-finite for ", paste(nm, collapse = ", "),
+         " -- theta_0, theta_low, or theta_upp has a non-finite entry there. This ",
+         "usually means the null model's own fit produced a non-finite parameter estimate.", call. = FALSE)
+  }
+  # A lower limit above its upper limit cannot be searched: GenSA stops, GA
+  # fails on its starting population, and pso searches the reversed interval
+  # and returns a p-value for it. It arises from 'phi_low'/'phi_upp'/'P_low'/
+  # 'P_upp', which each move one side only.
+  if (any(theta_low > theta_upp)){
+    bad <- which(theta_low > theta_upp)
+    nm  <- names(theta_0)[bad]
+    if (is.null(nm)) nm <- paste("position", bad)
+    stop("MMC_bounds: the search box has a lower bound above its upper bound for ",
+         paste(sprintf("%s (%.6g > %.6g)", nm, theta_low[bad], theta_upp[bad]), collapse = ", "),
+         ". Widen 'eps', or check 'phi_low'/'phi_upp'/'P_low'/'P_upp'.", call. = FALSE)
+  }
+  # The estimate must lie inside the box: the search starts there, and the
+  # reported p-value is a maximum over a set that contains it. Limits
+  # ('phi_low'/'phi_upp', 'P_low'/'P_upp') narrower than the estimate cause
+  # this. Not checked for a parameter whose interval is a stated range with
+  # estim_union = FALSE: there the estimate may lie outside the box; its
+  # p-value is still computed, and the search starts at the nearest point of
+  # the box.
+  if (any((theta_0 < theta_low | theta_0 > theta_upp) & est_un)){
+    bad <- which((theta_0 < theta_low | theta_0 > theta_upp) & est_un)
+    nm  <- names(theta_0)[bad]
+    if (is.null(nm)) nm <- paste("position", bad)
+    stop("MMC_bounds: the fitted parameter vector falls outside the search box for ",
+         paste(sprintf("%s (%.6g, box [%.6g, %.6g])", nm, theta_0[bad], theta_low[bad], theta_upp[bad]), collapse = ", "),
+         ". Widen 'eps', or check 'phi_low'/'phi_upp'/'P_low'/'P_upp'.", call. = FALSE)
+  }
+  invisible(NULL)
 }

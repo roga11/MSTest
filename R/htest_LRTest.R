@@ -527,12 +527,12 @@ MMC_bounds <- function(mdl_h0, con){
   con$P_low   <- .validate_box_control(con$P_low, "P_low", "MMC_bounds")
   con$P_upp   <- .validate_box_control(con$P_upp, "P_upp", "MMC_bounds")
   con$variance_constraint <- .validate_box_control(con$variance_constraint, "variance_constraint", "MMC_bounds", allow_null = FALSE)
-  # ----- Define lower & upper bounds for search
+  # ----- Interval around the estimate: eps on each side, widened to two
+  # standard errors on each side when CI_union is TRUE. A parameter without a
+  # finite standard error (a variance at its lower limit, for example) keeps
+  # its eps interval; the other parameters are not affected.
   theta_low = theta_0 - eps
   theta_upp = theta_0 + eps
-  # create ball around the union of eps and 2*standard error, per parameter; a parameter
-  # without a finite standard error (e.g. a variance at the EM floor) contributes only its
-  # eps band, without shrinking the other parameters' bounds
   if (isTRUE(con$CI_union) && !is.null(mdl_h0$theta_se) &&
       length(c(mdl_h0$theta_se)) == length(c(theta_0))){
     se <- c(mdl_h0$theta_se)
@@ -540,113 +540,31 @@ MMC_bounds <- function(mdl_h0, con){
     theta_low <- pmin(c(theta_low), c(theta_0) - 2*se)
     theta_upp <- pmax(c(theta_upp), c(theta_0) + 2*se)
   }
-  # 'box_include': per-parameter values the box must contain (NA = untouched),
-  # applied after the eps/CI union -- it only widens, and only where the union
-  # does not already reach the value. The admissible-region clamps below keep
-  # their existing semantics and can still remove an inadmissible value; that
-  # contradiction is caught loudly after the clamps rather than silently
-  # overridden (checked at the end of this function).
+  # ----- Values and ranges the box must contain ('box_include'), and whether
+  # the interval around the estimate stays part of the box ('estim_union')
   box_inc <- .validate_box_include(con$box_include, length(theta_0), nm = names(theta_0))
-  # 'estim_union': where FALSE and a range is given in 'box_include', the
-  # interval of that parameter is the range itself; the interval around the
-  # estimate (eps, CI_union) is not part of it, so the estimate can lie outside
-  # the box. Without a range there is nothing to replace the interval around
-  # the estimate with, and the setting has no effect for that parameter. A
-  # single FALSE applies to the parameters that have a range; a warning is
-  # given when it applies to none, and for each entry of a vector that is FALSE
-  # without a range.
   est_un <- .validate_estim_union(con$estim_union, length(theta_0), nm = names(theta_0))
-  if (any(!est_un)){
-    has_range <- if (is.null(box_inc)) rep(FALSE, length(theta_0)) else !is.na(box_inc$low)
-    no_range <- !est_un & !has_range
-    if (length(con$estim_union) == 1L){
-      if (!any(has_range)){
-        warning("MMC_bounds: 'estim_union = FALSE' has no effect: 'box_include' gives no range, so every interval is the one built around the estimate ('eps', 'CI_union').",
-                call. = FALSE)
-      }
-    } else if (any(no_range)){
-      nm <- names(theta_0)[no_range]
-      if (is.null(nm)) nm <- paste("position", which(no_range))
-      warning("MMC_bounds: 'estim_union = FALSE' has no effect for ", paste(nm, collapse = ", "),
-              ": no range is given for it in 'box_include', so its interval is the one built around the estimate ('eps', 'CI_union').",
-              call. = FALSE)
-    }
-    est_un[no_range] <- TRUE
-    # The entries of a column of the transition matrix sum to 1, so a range for
-    # some of them is searched together with the intervals of the others. When
-    # only part of a column has estim_union = FALSE, the intervals built around
-    # the estimate for the rest can leave few or no valid columns.
-    if (k0 > 1 && any(!est_un)){
-      Ppos <- which(as.numeric(mdl_h0$theta_P_ind) == 1)
-      part <- vapply(seq_len(k0), function(j){ o <- !est_un[Ppos[((j - 1) * k0 + 1):(j * k0)]]; any(o) && !all(o) }, logical(1))
-      if (any(part)){
-        warning("MMC_bounds: 'estim_union = FALSE' is set for some but not all transition probabilities of column ",
-                paste(which(part), collapse = ", "), " of the transition matrix. The entries of a column sum to 1, so the other entries are still searched around their estimates and few candidates may be valid; give a range (with estim_union = FALSE) for every entry of the column.",
-                call. = FALSE)
-      }
-    }
-  }
+  est_un <- .box_resolve_estim_union(est_un, length(con$estim_union) == 1L, box_inc, mdl_h0)
   if (!is.null(box_inc)){
-    inc_idx <- which(!is.na(box_inc$low))
-    theta_low[inc_idx] <- pmin(c(theta_low)[inc_idx], box_inc$low[inc_idx])
-    theta_upp[inc_idx] <- pmax(c(theta_upp)[inc_idx], box_inc$upp[inc_idx])
-    off_idx <- which(!est_un)
-    theta_low[off_idx] <- box_inc$low[off_idx]
-    theta_upp[off_idx] <- box_inc$upp[off_idx]
-    # A single value with estim_union = FALSE fixes the parameter at that
-    # value. GenSA does not accept an interval of zero width, so for GenSA it
-    # is widened by 1e-8 on each side, as a zero 'eps' is.
-    if (isTRUE(con$type == "GenSA")){
-      zero_w <- off_idx[box_inc$low[off_idx] == box_inc$upp[off_idx]]
-      theta_low[zero_w] <- theta_low[zero_w] - 1e-8
-      theta_upp[zero_w] <- theta_upp[zero_w] + 1e-8
-    }
-    # With the search set aligned to an estimation stationarity margin, a
-    # requested autoregressive point outside the margin can never be searched
-    # (the margin gate excludes it), so the request is contradictory and errors
-    # like a requested value excluded by an admissible-region clamp.
-    if (isTRUE(con$box_match_constraints) && mdl_h0$p > 0 && isTRUE(mdl_h0$q == 1)){
-      sc_inc <- .validate_stationarity_constraint(con[["mdl_h0_control"]][["stationarity_constraint"]], "MMC_bounds")
-      if (sc_inc > 0){
-        phi_pos_inc <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
-        # The largest radius over the corners of the requested autoregressive
-        # range (coefficients without a request are held at the estimate). The
-        # check is made at the corners only: for more than two coefficients a
-        # point inside the range can have a slightly larger radius than every
-        # corner, and such a point is excluded during the search by the margin
-        # itself. With more than 12 coefficients given a range the corners are
-        # too many to enumerate and only the two extreme ones are checked.
-        phi_lo <- box_inc$low[phi_pos_inc]; phi_up <- box_inc$upp[phi_pos_inc]
-        phi_at <- as.numeric(theta_0)[phi_pos_inc]
-        phi_lo[is.na(phi_lo)] <- phi_at[is.na(phi_lo)]; phi_up[is.na(phi_up)] <- phi_at[is.na(phi_up)]
-        if (sum(phi_lo != phi_up) <= 12){
-          ends <- lapply(seq_along(phi_lo), function(j) unique(c(phi_lo[j], phi_up[j])))
-          corners <- as.matrix(expand.grid(ends))
-        } else {
-          corners <- rbind(phi_lo, phi_up)
-        }
-        phi_rad <- max(apply(corners, 1, .phi_companion_radius))
-        if (phi_rad > 1 - sc_inc + 1e-12){
-          stop("MMC_bounds: 'box_include' asks the search box to contain an autoregressive point with companion spectral radius ", signif(phi_rad, 6),
-               ", outside the stationarity margin (radius <= ", 1 - sc_inc, ") that 'stationarity_constraint' imposes on every fit -- contradictory controls. Set box_match_constraints = FALSE to search beyond the estimation constraint set.")
-        }
-      }
-    }
+    inc <- .box_apply_include(theta_low, theta_upp, box_inc, est_un, mdl_h0, con)
+    theta_low <- inc$theta_low
+    theta_upp <- inc$theta_upp
   }
-  # ----- Check that bounds respect admissible regions
-  # correct lower bound of variances to be in admissible region
+  # ----- Admissible limits
+  # a variance interval that reaches zero or below starts at variance_low times
+  # the estimate
   sigma_ind <- mdl_h0$theta_var_ind
   if (any(theta_low[sigma_ind==1]<=0)==TRUE){
     theta_low[sigma_ind==1][theta_low[sigma_ind==1]<=0] = theta_0[sigma_ind==1][theta_low[sigma_ind==1]<=0]*con$variance_constraint  
   }
-  # correct transition probability bounds to be in admissible region
+  # transition probabilities stay within [P_low, P_upp]
   if (k0>1){
     P_h0_ind <- mdl_h0$theta_P_ind
     theta_low[P_h0_ind==1][theta_low[P_h0_ind==1]<con$P_low] <- con$P_low
     theta_upp[P_h0_ind==1][theta_upp[P_h0_ind==1]>con$P_upp] <- con$P_upp
   }
   if (mdl_h0$p>0){
-    # correct lower and upper bounds for autoregressive parameters, if any
+    # autoregressive coefficients stay within [phi_low, phi_upp], when given
     phi_ind <- mdl_h0$theta_phi_ind
     if (is.null(con$phi_low)==FALSE){
       theta_low[phi_ind==1] <- apply(cbind(as.matrix(theta_low[phi_ind==1]),as.matrix(con$phi_low)), 1, function(x) max(x))
@@ -655,25 +573,21 @@ MMC_bounds <- function(mdl_h0, con){
       theta_upp[phi_ind==1] <- apply(cbind(as.matrix(theta_upp[phi_ind==1]),as.matrix(con$phi_upp)), 1, function(x) min(x))
     }
   }
-  # Boundary "union" stretch (C^bound_T-MMC): applied AFTER every clamp above,
-  # deliberately -- the moment-anchored ranges R are load-bearing for the size
-  # bound (alpha + Pr[theta_r0 outside R]) and must never be narrowed by the
-  # conditional variance rewrite or the P/phi clamps. A user clamp that
-  # contradicts the stretch (P_upp < 1, P_low > 0) is rejected by the caller's
-  # scope checks before this point. The rough block's ranges are the hull of
-  # the ordinary box and R; the clean block keeps its ordinary box; the
-  # absorbing column is stretched so the face (p_AA = 1, off-diagonals 0) is
-  # reachable whichever entry the reduced-P search derives.
+  # ----- Stretch to the boundary (box_boundary = "union"), made after the
+  # limits above so that they cannot narrow it: the parameters of the transient
+  # regimes cover at least the ranges of boundary_R, and the column of the
+  # absorbing regime reaches the boundary (probability 1 of staying). The
+  # other parameters keep the intervals built above. MMCLRTest() does not
+  # accept P_low > 0 or P_upp < 1 together with this setting.
   if (isTRUE(con$box_boundary == "union")){
     con$boundary_R <- .validate_boundary_R(con$boundary_R, "MMC_bounds")
     if (k0 < 2){
       stop("MMC_bounds: box_boundary = \"union\" requires k0 >= 2 (a one-regime null has no transition matrix, so the boundary face is undefined).")
     }
-    bb <- .mmc_boundary_blocks(mdl_h0)
-    # The block split assumes canonical regime order (absorbing = largest
-    # fitted persistence = LAST). MMCLRTest canonicalizes before calling here;
-    # a direct caller on a raw fit would otherwise silently stretch the wrong
-    # column as "absorbing".
+    blocks <- .mmc_boundary_blocks(mdl_h0)
+    # The regimes must be ordered with the absorbing regime (largest estimated
+    # probability of staying) last. MMCLRTest() orders them before this call;
+    # a fit passed here directly must be ordered with canonicalize_regimes().
     pjj_chk <- diag(matrix(c(theta_0)[as.numeric(mdl_h0$theta_P_ind) == 1], k0, k0))
     if (max(pjj_chk) > pjj_chk[k0]){
       stop("MMC_bounds: box_boundary = \"union\" requires the fit in canonical regime order ",
@@ -681,105 +595,13 @@ MMC_bounds <- function(mdl_h0, con){
            "apply canonicalize_regimes() first.")
     }
     R  <- .mmc_R_ranges(mdl_h0, con$boundary_R)
-    theta_low[bb$rough_mu] <- pmin(theta_low[bb$rough_mu], R$mu_low)
-    theta_upp[bb$rough_mu] <- pmax(theta_upp[bb$rough_mu], R$mu_upp)
-    sig_low_R <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(bb$rough_sig_diag))
-                 else con$variance_constraint * c(theta_0)[bb$rough_sig_diag]
-    theta_low[bb$rough_sig_diag] <- pmin(theta_low[bb$rough_sig_diag], sig_low_R)
-    theta_upp[bb$rough_sig_diag] <- pmax(theta_upp[bb$rough_sig_diag], R$sig_upp)
-    # Covariance off-diagonals: +/- sqrt(U_i * U_j) from the coupled
-    # variances' REALIZED upper ends, resolved within each entry's own regime
-    # segment, so any positive semi-definite matrix whose diagonals fit the
-    # box has its off-diagonals inside it (Cauchy-Schwarz); built after the
-    # diagonal ranges are final so per-coordinate widening propagates.
-    if (length(bb$rough_sig_off) > 0){
-      off_bound <- sqrt(theta_upp[bb$off_diag_i] * theta_upp[bb$off_diag_j])
-      theta_low[bb$rough_sig_off] <- pmin(theta_low[bb$rough_sig_off], -off_bound)
-      theta_upp[bb$rough_sig_off] <- pmax(theta_upp[bb$rough_sig_off],  off_bound)
-    }
-    theta_low[bb$trans_P_idx] <- pmin(theta_low[bb$trans_P_idx], R$p_low)
-    theta_upp[bb$trans_P_idx] <- pmax(theta_upp[bb$trans_P_idx], R$p_upp)
-    theta_upp[bb$abs_diag_idx] <- 1
-    theta_low[bb$abs_off_idx]  <- 0
-    # Loud post-assertion: the final box must contain R on every rough
-    # coordinate and reach the face on the absorbing column.
-    reach_ok <- all(theta_low[bb$rough_mu] <= R$mu_low, theta_upp[bb$rough_mu] >= R$mu_upp,
-                    theta_low[bb$rough_sig_diag] <= sig_low_R, theta_upp[bb$rough_sig_diag] >= R$sig_upp,
-                    theta_low[bb$trans_P_idx] <= R$p_low, theta_upp[bb$trans_P_idx] >= R$p_upp,
-                    theta_upp[bb$abs_diag_idx] >= 1, theta_low[bb$abs_off_idx] <= 0)
-    if (!isTRUE(reach_ok)){
-      stop("MMC_bounds: the boundary-stretched box failed to cover its own R ranges or the face; ",
-           "this indicates contradictory box controls.")
-    }
+    bnd <- .box_stretch_boundary(theta_low, theta_upp, theta_0, blocks, R, con$variance_constraint)
+    theta_low <- bnd$theta_low
+    theta_upp <- bnd$theta_upp
   }
-  # 'box_include' containment check: if an admissible-region clamp removed a
-  # requested value, the caller's controls are contradictory -- error naming
-  # the coordinate rather than silently searching a box that excludes the
-  # point the caller asked for.
-  if (!is.null(box_inc)){
-    inc_idx <- which(!is.na(box_inc$low))
-    out_inc <- inc_idx[box_inc$low[inc_idx] < c(theta_low)[inc_idx] - 1e-12 |
-                       box_inc$upp[inc_idx] > c(theta_upp)[inc_idx] + 1e-12]
-    if (length(out_inc) > 0){
-      nm <- names(theta_0)[out_inc]
-      if (is.null(nm)) nm <- paste("position", out_inc)
-      stop("MMC_bounds: 'box_include' asks for ",
-           paste(ifelse(box_inc$low[out_inc] == box_inc$upp[out_inc],
-                        sprintf("%s = %.6g", nm, box_inc$low[out_inc]),
-                        sprintf("%s in [%.6g, %.6g]", nm, box_inc$low[out_inc], box_inc$upp[out_inc])), collapse = ", "),
-           " but an admissible-region control (variance_constraint / P_low / P_upp / ",
-           "phi_low / phi_upp) excludes it from the box. The controls are contradictory; ",
-           "relax the clamp or drop the box_include entry.")
-    }
-  }
-  # ----- output
-  # theta_low, theta_upp and theta_0 should all be finite by this point (eps and
-  # every box-shaping control are validated above, and theta_0 comes from an
-  # already-fitted model) -- but a pathological fit can still hand this function a
-  # non-finite theta_0 having only triggered a warning upstream (the 'silent NaN
-  # theta' check in the model constructors), and `if (any(NA > x))` throws R's own
-  # generic "missing value where TRUE/FALSE needed" instead of an informative
-  # message. Caught explicitly, once, so the failure names what's actually wrong;
-  # the two checks below can then assume everything reaching them is finite.
-  if (any(!is.finite(theta_low)) || any(!is.finite(theta_upp)) || any(!is.finite(theta_0))){
-    bad <- which(!is.finite(theta_low) | !is.finite(theta_upp) | !is.finite(theta_0))
-    nm  <- names(theta_0)[bad]
-    if (is.null(nm)) nm <- paste("position", bad)
-    stop("MMC_bounds: the search box is non-finite for ", paste(nm, collapse = ", "),
-         " -- theta_0, theta_low, or theta_upp has a non-finite entry there. This ",
-         "usually means the null model's own fit produced a non-finite parameter estimate.")
-  }
-  # A lower bound above its upper bound is unusable by any of the three optimizers:
-  # GenSA errors, GA dies on a degenerate population, and pso silently searches the
-  # inverted interval and returns a p-value for it. Reachable from 'eps' alone, and
-  # more easily from an asymmetric 'phi_low'/'phi_upp'/'P_low'/'P_upp' clamp (only
-  # one side of the pair is adjusted above), so this is caught here, once, right
-  # after the box is built and before any simulation or search.
-  if (any(theta_low > theta_upp)){
-    bad <- which(theta_low > theta_upp)
-    nm  <- names(theta_0)[bad]
-    if (is.null(nm)) nm <- paste("position", bad)
-    stop("MMC_bounds: the search box has a lower bound above its upper bound for ",
-         paste(sprintf("%s (%.6g > %.6g)", nm, theta_low[bad], theta_upp[bad]), collapse = ", "),
-         ". Widen 'eps', or check 'phi_low'/'phi_upp'/'P_low'/'P_upp'.")
-  }
-  # A fitted parameter outside its own search box means the observed fit is not a
-  # point the search can return, so the reported p-value would not be a supremum
-  # over a region containing theta_0 (and pso, whose 'par' seed must lie in the box,
-  # would silently drop it). Reachable through 'phi_low'/'phi_upp' or
-  # 'P_low'/'P_upp' set narrower than the fitted value, not just through 'eps'.
-  # Not checked for a parameter whose interval is a stated range with
-  # estim_union = FALSE: there the estimate may lie outside the box (it remains
-  # a candidate through the p-value at the estimate, and the search starts at
-  # the nearest point of the box).
-  if (any((theta_0 < theta_low | theta_0 > theta_upp) & est_un)){
-    bad <- which((theta_0 < theta_low | theta_0 > theta_upp) & est_un)
-    nm  <- names(theta_0)[bad]
-    if (is.null(nm)) nm <- paste("position", bad)
-    stop("MMC_bounds: the fitted parameter vector falls outside the search box for ",
-         paste(sprintf("%s (%.6g, box [%.6g, %.6g])", nm, theta_0[bad], theta_low[bad], theta_upp[bad]), collapse = ", "),
-         ". Widen 'eps', or check 'phi_low'/'phi_upp'/'P_low'/'P_upp'.")
-  }
+  # ----- Final checks: requested values inside the box, finite limits, no
+  # lower limit above its upper limit, estimate inside the box
+  .box_final_checks(theta_0, theta_low, theta_upp, box_inc, est_un)
   mmc_bounds <- list(theta_low = as.numeric(theta_low), theta_upp = as.numeric(theta_upp))
   return(mmc_bounds)
 }
@@ -1007,7 +829,9 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # the estimate by MMC_bounds().
   is_face <- isTRUE(con$box_boundary == "face")
   if (is_face){
-    fb <- .mmc_face_bounds(mdl_h0, con)
+    blocks <- .mmc_boundary_blocks(mdl_h0)
+    R <- .mmc_R_ranges(mdl_h0, con$boundary_R, fn_name = "MMCLRTest")
+    fb <- .mmc_face_bounds(mdl_h0, con, blocks, R)
     theta_low <- fb$theta_low
     theta_upp <- fb$theta_upp
     pinned_idx  <- fb$pinned_idx
