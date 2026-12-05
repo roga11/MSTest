@@ -45,7 +45,6 @@ test_that("DLMMCpval_fun penalty is negative for non-stationary theta", {
   # Directly exercise the internal objective: a non-stationary phi (>= 1) must
   # score WORSE (more negative) than any stationary candidate, so that a
   # maximizer of the p-value never selects it.
-  skip_if_not(exists("DLMMCpval_fun"))
   y <- as.matrix(make_trigger_data())
   x <- as.matrix(y[-length(y)])          # single lag
   yt <- as.matrix(y[-1])

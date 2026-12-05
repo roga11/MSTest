@@ -123,7 +123,7 @@ test_that("MSARmdl (univariate) permutes correctly, and phi/betaZ are left untou
                      P = cbind(c(0.2, 0.8), c(0.85, 0.15))), burnin = 100)
   y <- matrix(s$y, ncol = 1)
   m <- MSARmdl(y, p = 1, k = 2, control = list(msmu = TRUE, msvar = TRUE, getSE = FALSE, use_diff_init = 5))
-  skip_if(diag(m$P)[1] <= diag(m$P)[2], "fit happened to already be canonical at this seed")
+  expect_gt(diag(m$P)[1], diag(m$P)[2])   # the fit must come out with the more persistent regime first
   m2 <- canonicalize_regimes(m)
   perm <- order(diag(m$P))
   expect_equal(diag(m2$P), sort(diag(m$P)))

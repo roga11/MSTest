@@ -5,3 +5,4 @@
 ^CRAN-SUBMISSION$
 ^\.Rhistory$
 \.DS_Store$
+^tests/extended$

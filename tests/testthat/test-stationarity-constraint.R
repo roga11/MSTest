@@ -1,6 +1,12 @@
-# Tests for the stationarity margin on estimation (control
-# stationarity_constraint) and the linear constructors' inert acceptance of
-# forwarded Markov-switching controls.
+# Stationarity margin in estimation (control stationarity_constraint), how the
+# testing functions carry it to every fit, and how MMCLRTest() can align its
+# search box with it (box_match_constraints). Also: one-regime constructors
+# accept, without a warning, settings that only Markov switching models use.
+#
+# The tests that run LMCLRTest() or an augmented test use a small number of
+# simulations (N_SIM). Where MMCLRTest() is run only to inspect the box or the
+# candidates, the simulated p-value is replaced by a fixed function of the
+# candidate (fake_pval()). The full-size runs are in tests/extended/.
 
 rho_max <- function(phi){
   p <- length(phi)
@@ -206,7 +212,7 @@ test_that("MLE path: the margin imposes the root bound, with or without mle_stat
     fm <- suppressWarnings(try(MSARmdl(ym, p = 1, k = 2,
            control = list(getSE = FALSE, use_diff_init = 2, method = "MLE",
                           mle_stationary_constraint = msc, stationarity_constraint = 0.05)), silent = TRUE))
-    skip_if(inherits(fm, "try-error"), "MLE did not converge on this draw")
+    expect_false(inherits(fm, "try-error"))   # the fit must succeed on this draw
     expect_lte(abs(as.numeric(fm$phi)), 0.95 + 1e-6)
   }
 })
@@ -251,7 +257,7 @@ test_that("LMCLRTest end-to-end: no unknown-name warnings, mismatch warned, floo
   skip_on_cran()
   set.seed(72)
   yb <- as.matrix(cumsum(rnorm(200)))
-  ctl <- list(N = 19, mc_seed = 73,
+  ctl <- list(N = N_SIM, mc_seed = 73,
               mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 2),
               mdl_h1_control = list(stationarity_constraint = 0.02, use_diff_init = 2))
   warns <- character(0)
@@ -265,7 +271,7 @@ test_that("LMCLRTest end-to-end: no unknown-name warnings, mismatch warned, floo
   warns0 <- character(0)
   l0 <- withCallingHandlers(
     LMCLRTest(as.matrix(rnorm(120)), p = 0, k0 = 1, k1 = 2,
-              control = list(N = 9, mc_seed = 74,
+              control = list(N = N_SIM, mc_seed = 74,
                              mdl_h0_control = list(stationarity_constraint = 0.05),
                              mdl_h1_control = list(stationarity_constraint = 0.05, use_diff_init = 1))),
     warning = function(w){ warns0 <<- c(warns0, conditionMessage(w)); invokeRestart("muffleWarning") })
@@ -273,7 +279,7 @@ test_that("LMCLRTest end-to-end: no unknown-name warnings, mismatch warned, floo
   # mismatched margins on the two sides warn
   expect_warning(
     suppressMessages(LMCLRTest(yb, p = 1, k0 = 1, k1 = 2,
-      control = list(N = 9, mc_seed = 75,
+      control = list(N = N_SIM, mc_seed = 75,
                      mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
                      mdl_h1_control = list(stationarity_constraint = 0.10, use_diff_init = 1)))),
     "differs between")
@@ -284,13 +290,13 @@ test_that("LMCLRTest end-to-end: no unknown-name warnings, mismatch warned, floo
   set.seed(103)                          # OLS phi 1.002: the floor binds here
   yb2 <- as.matrix(cumsum(rnorm(150)))
   l2 <- suppressWarnings(LMCLRTest(yb2, p = 1, k0 = 2, k1 = 3,
-         control = list(N = 19, mc_seed = 104,
+         control = list(N = N_SIM, mc_seed = 104,
                         mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
                         mdl_h1_control = list(stationarity_constraint = 0.02, use_diff_init = 1))))
   expect_true(is.finite(l2$pval))
   lin_c <- ARmdl(yb2, p = 1, control = list(getSE = FALSE, stationarity_constraint = 0.02))
   lin_u <- ARmdl(yb2, p = 1, control = list(getSE = FALSE))
-  skip_if(lin_u$logLike <= lin_c$logLike + 1e-8, "floor does not discriminate on this draw")
+  expect_gt(lin_u$logLike, lin_c$logLike + 1e-8)   # the margin must bind in the one-regime fit of this draw
   # On this seeded draw the constrained floor keeps the statistic positive; an
   # unconstrained floor would cap it at 0, so this is a hard assertion, not a skip.
   expect_gt(as.numeric(l2$LRT_0), 0)
@@ -303,7 +309,7 @@ test_that("parallel path with the constraint: deterministic under mc_seed, no wa
   skip_on_cran()
   set.seed(76)
   yb <- as.matrix(cumsum(rnorm(150)))
-  ctl <- list(N = 19, mc_seed = 77, workers = 2,
+  ctl <- list(N = N_SIM, mc_seed = 77, workers = 2,
               mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
               mdl_h1_control = list(stationarity_constraint = 0.02, use_diff_init = 1))
   warns <- character(0)
@@ -321,7 +327,7 @@ test_that("the alternative inherits the null's margin when its control is silent
   set.seed(21); y <- as.matrix(cumsum(rnorm(200)))
   w <- character(0)
   r1 <- withCallingHandlers(
-    LMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(N = 19, mc_seed = 77,
+    LMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(N = N_SIM, mc_seed = 77,
               mdl_h0_control = list(stationarity_constraint = 0.05, getSE = FALSE),
               mdl_h1_control = list(getSE = FALSE, use_diff_init = 2))),
     warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
@@ -331,7 +337,7 @@ test_that("the alternative inherits the null's margin when its control is silent
   expect_lte(MSTest:::.phi_companion_radius(as.numeric(r1$mdl_h1$phi)), 0.95 + 1e-12)
   w <- character(0)
   r2 <- withCallingHandlers(
-    LMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(N = 19, mc_seed = 77,
+    LMCLRTest(y, p = 1, k0 = 1, k1 = 2, control = list(N = N_SIM, mc_seed = 77,
               mdl_h0_control = list(stationarity_constraint = 0.05, getSE = FALSE),
               mdl_h1_control = list(stationarity_constraint = 0, getSE = FALSE, use_diff_init = 2))),
     warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
@@ -354,6 +360,7 @@ test_that("margin gate helper: candidates beyond the radius bound are penalized 
 
 test_that("MMCLRTest: box_match_constraints = TRUE clamps the search to the margin at p = 1; the default leaves the box, without a warning", {
   skip_on_cran()
+  fake_pval()
   set.seed(21); y <- as.matrix(cumsum(rnorm(250)))   # LRT_0 > 0 on this draw, so the search runs
   base <- list(N = 19, mc_seed = 77, maxit = 3, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
                box_match_constraints = TRUE,
@@ -363,6 +370,10 @@ test_that("MMCLRTest: box_match_constraints = TRUE clamps the search to the marg
   pp <- which(as.numeric(m$mdl_h0$theta_phi_ind) == 1)
   expect_true(isTRUE(m$mdl_h0$phi_constraint_binding))
   expect_equal(as.numeric(m$theta_upp[pp]), 1 - 0.05, tolerance = 0)
+  # a margin stated for the null only is applied to the alternative as well
+  m_inh <- suppressWarnings(MMCLRTest(y, p = 1, k0 = 1, k1 = 2,
+             control = c(base[names(base) != "mdl_h1_control"], list(mdl_h1_control = list(getSE = FALSE, use_diff_init = 2)))))
+  expect_equal(m_inh$mdl_h1$control$stationarity_constraint, 0.05)
   expect_gte(as.numeric(m$theta_low[pp]), -(1 - 0.05))
   expect_false(is.null(m$optim_diagnostics$evaluated_range))
   expect_lte(as.numeric(m$optim_diagnostics$evaluated_range["max", pp]), 1 - 0.05 + 1e-12)
@@ -384,6 +395,7 @@ test_that("MMCLRTest: box_match_constraints = TRUE clamps the search to the marg
 
 test_that("MMCLRTest: a transition-probability bound never limits the P box; contradictory margin settings error", {
   skip_on_cran()
+  fake_pval()
   set.seed(31)
   sim <- simuMSAR(list(n = 150, k = 2, mu = c(-1, 1), sigma = c(1, 1), phi = 0.3, P = matrix(c(0.9, 0.1, 0.1, 0.9), 2, 2), burnin = 50))
   y <- as.matrix(sim$y)
@@ -412,7 +424,7 @@ test_that("augmented tests: the alternative inherits the null's margin, mismatch
   w <- character(0)
   a <- withCallingHandlers(
     aURfixLMCTest(yb2, p = 1, k0 = 2, k1 = 3,
-                  control = list(N = 19, mc_seed = 104,
+                  control = list(N = N_SIM, mc_seed = 104,
                                  mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
                                  mdl_h1_control = list(use_diff_init = 1))),
     warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
@@ -421,14 +433,14 @@ test_that("augmented tests: the alternative inherits the null's margin, mismatch
   expect_false(any(grepl("differs between", w)))
   lin_c <- ARmdl(yb2, p = 1, control = list(getSE = FALSE, stationarity_constraint = 0.02))
   lin_u <- ARmdl(yb2, p = 1, control = list(getSE = FALSE))
-  skip_if(lin_u$logLike <= lin_c$logLike + 1e-8, "floor does not discriminate on this draw")
+  expect_gt(lin_u$logLike, lin_c$logLike + 1e-8)   # the margin must bind in the one-regime fit of this draw
   expect_gt(as.numeric(a$LRT_0), 0)   # hard: an unconstrained floor would cap the statistic at 0 on this draw
   implied_logL0 <- a$mdl_h1$logLike - as.numeric(a$LRT_0) / 2
   expect_equal(implied_logL0, max(a$mdl_h0$logLike, lin_c$logLike), tolerance = 1e-8)
   expect_lt(implied_logL0, lin_u$logLike)
   # component 1 stays LMCLRTest under the same controls (inheritance included)
   l <- suppressWarnings(LMCLRTest(yb2, p = 1, k0 = 2, k1 = 3,
-         control = list(N = 19, mc_seed = 104,
+         control = list(N = N_SIM, mc_seed = 104,
                         mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
                         mdl_h1_control = list(use_diff_init = 1))))
   expect_identical(a$pval_lmc, l$pval)
@@ -436,7 +448,7 @@ test_that("augmented tests: the alternative inherits the null's margin, mismatch
   w <- character(0)
   b <- withCallingHandlers(
     aURfixLMCTest(yb2, p = 1, k0 = 2, k1 = 3,
-                  control = list(N = 19, mc_seed = 104,
+                  control = list(N = N_SIM, mc_seed = 104,
                                  mdl_h0_control = list(stationarity_constraint = 0.02, use_diff_init = 1),
                                  mdl_h1_control = list(stationarity_constraint = 0, use_diff_init = 1))),
     warning = function(cnd){ w <<- c(w, conditionMessage(cnd)); invokeRestart("muffleWarning") })
@@ -446,6 +458,8 @@ test_that("augmented tests: the alternative inherits the null's margin, mismatch
 
 test_that("MMCLRTest: at p = 2 the margin gate excludes candidates beyond the margin and the winner stays inside", {
   skip_on_cran()
+  rec <- new.env(); rec$theta <- NULL
+  fake_pval(rec)
   set.seed(12)   # AR(2) with a mean shift: the unconstrained fit has radius 0.956, so the constrained fit binds at 0.95 and the eps box straddles the margin
   y <- as.matrix(as.numeric(arima.sim(list(ar = c(0.75, 0.22)), n = 300)) + rep(c(0, 3), each = 150))
   ctl <- list(N = 19, mc_seed = 42, maxit = 8, type = "GenSA", eps = 0.3, CI_union = FALSE, threshold_stop = 1, silence = TRUE,
@@ -459,6 +473,10 @@ test_that("MMCLRTest: at p = 2 the margin gate excludes candidates beyond the ma
   expect_gt(m$optim_diagnostics$margin_penalty_hits, 0L)                                     # the box reaches beyond the margin
   expect_lte(MSTest:::.phi_companion_radius(as.numeric(m$theta_h0)[pp]), 0.95 + 1e-12)      # a penalized candidate never wins
   expect_gte(m$pval, m$pval_0)
+  # no candidate beyond the margin reached the p-value function
+  rad <- apply(rec$theta[, pp, drop = FALSE], 1, MSTest:::.phi_companion_radius)
+  expect_gt(length(rad), 3L)
+  expect_lte(max(rad), 0.95 + 1e-10)
   # at p = 1 the clamp makes the gate unreachable
   set.seed(21); y1 <- as.matrix(cumsum(rnorm(250)))
   m1 <- suppressWarnings(MMCLRTest(y1, p = 1, k0 = 1, k1 = 2, control = c(ctl[setdiff(names(ctl), "maxit")], list(maxit = 3))))
@@ -470,6 +488,7 @@ test_that("MMCLRTest: at p = 2 the margin gate excludes candidates beyond the ma
 
 test_that("MLE null with a binding margin: the fit sits inside the margin and MMCLRTest's aligned box accepts it; the P bound limits the fit, not the box", {
   skip_on_cran()
+  fake_pval()
   set.seed(21); y <- as.matrix(cumsum(rnorm(150)))
   f <- suppressWarnings(MSARmdl(y, p = 1, k = 2, control = list(method = "MLE", stationarity_constraint = 0.05, getSE = FALSE, use_diff_init = 1)))
   expect_lte(MSTest:::.phi_companion_radius(as.numeric(f$phi)), 0.95)
