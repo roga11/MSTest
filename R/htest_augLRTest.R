@@ -110,80 +110,15 @@
     }
     con$boundary_R <- .validate_boundary_R(con$boundary_R, fn_name)
   }
-  # ----- Observed-data estimation: exactly LMCLRTest's stream layout.
-  if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
-  mdl_h0 <- estimMdl(Y, p, q, k0, Z, con$mdl_h0_control)
-  if (kind == "bfix"){
-    # The boundary family works in canonical regime coordinates (transient
-    # first, absorbing last); deterministic and RNG-free, so the stream layout
-    # is unchanged. At p = 0 the simulated chain is initialized in the
-    # transient regime but the FIRST observation's state is already a draw
-    # from P(.|transient) (the HMM simulator applies a transition before the
-    # first emission).
-    mdl_h0 <- canonicalize_regimes(mdl_h0, by = "persistence")
-  }
-  con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
-  con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, fn_name, p)
-  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
-  if ((con$init_method == "warmstart") && (k1 > 1)){
-    con$mdl_h1_control$init_theta_extra <- warmstart_theta(mdl_h0, k1,
-                                                           msmu = con$mdl_h1_control[["msmu"]],
-                                                           msvar = con$mdl_h1_control[["msvar"]])
-  }
-  mdl_h1 <- estimMdl(Y, p, q, k1, Z, con$mdl_h1_control)
-  ws_extra <- con$mdl_h1_control$init_theta_extra
-  if (!is.null(ws_extra) && (length(ws_extra) > 0) &&
-      any(vapply(ws_extra, length, 0L) != length(mdl_h1$theta))){
-    warning("the warm starts did not match the alternative model's parameter vector ",
-            "and were discarded.", call. = FALSE)
-  }
-  con$mdl_h0_control <- mdl_h0$control
-  con$mdl_h1_control <- mdl_h1$control
-  con$mdl_h1_control$init_theta_extra <- NULL
-  # The stationarity margin must be the same on both sides: with different
-  # margins the alternative no longer nests the null's constrained space and
-  # the LR statistic loses its constrained-ML meaning.
-  d0 <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-  d1 <- con[["mdl_h1_control"]][["stationarity_constraint"]]
-  if (!is.null(d0) && !is.null(d1) && !isTRUE(all.equal(as.numeric(d0), as.numeric(d1)))){
-    warning("'stationarity_constraint' differs between mdl_h0_control (", d0, ") and mdl_h1_control (", d1, "); the same margin is required on both sides for the statistic to be a constrained-likelihood ratio.")
-  }
-  if (is.null(con$converge_check) == FALSE){
-    if ((con$converge_check == "null") & (mdl_h0$converged == FALSE)){
-      stop("Model under null hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for restricted model.")
-    }
-    if ((con$converge_check == "alt") & (mdl_h1$converged == FALSE)){
-      stop("Model under alternative hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for unrestricted model.")
-    }
-    if ((con$converge_check == "both") & ((mdl_h0$converged == FALSE) | (mdl_h1$converged == FALSE))){
-      stop("Model did not converge. Run again to use different initial values and/or increase 'maxit' for each models.")
-    }
-  }
-  # ----- Observed statistic: fixed, shared by both components.
-  logL0 <- mdl_h0$logLike
-  logL1 <- mdl_h1$logLike
-  if (k0 > 1){
-    # H0 linear floor, by the same rule as LMCLRTest and the per-draw path:
-    # the stationarity margin on the null control carries into the floor fit,
-    # so the floor point is feasible in the constrained space on both sides.
-    mdl_lin_con <- list(getSE = FALSE)
-    if (!is.null(con[["mdl_h0_control"]][["stationarity_constraint"]])){
-      mdl_lin_con$stationarity_constraint <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-    }
-    mdl_lin <- estimMdl(Y, p, q, 1, Z, mdl_lin_con)
-    if (is.finite(mdl_lin$logLike) && (mdl_lin$logLike > logL0)) logL0 <- mdl_lin$logLike
-  }
-  LRT_0 <- -2*(logL0 - logL1)
-  if ((is.finite(LRT_0) == FALSE) | (any(is.finite(mdl_h0$theta) == FALSE)) | (any(is.finite(mdl_h1$theta) == FALSE))){
-    stop("LRT_0 or model parameters are not finite. Run again to use different initial values")
-  }
-  if (LRT_0 < 0){
-    if (LRT_0 < -1e-6){
-      warning(sprintf("%s: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", fn_name, LRT_0))
-    }
-    LRT_0 <- 0
-  }
-  names(LRT_0) <- c("LRT_0")
+  # ----- Fit both models to the observed data and compute the observed statistic,
+  # by the rules of LMCLRTest(). The statistic is shared by both components. The
+  # boundary test orders the regimes of the null fit by persistence (transient
+  # regimes first, absorbing regime last).
+  obs <- .lr_observed(Y, p, q, k0, k1, Z, con, fn_name, canonical = (kind == "bfix"))
+  mdl_h0 <- obs$mdl_h0
+  mdl_h1 <- obs$mdl_h1
+  con <- obs$con
+  LRT_0 <- obs$LRT_0
   # ----- The fixed second-component parameter: pure arithmetic on the fitted
   # theta, no RNG consumed, so the stream layout below matches LMCLRTest's.
   theta_fix <- as.numeric(mdl_h0$theta)
@@ -199,15 +134,10 @@
   # fits receive the regressor rows of all dates (see .sim_null_model()). The
   # boundary test starts every regime path in the first regime, the least
   # persistent one after the relabeling above.
-  Zsim <- Z
   mdl_sim_0 <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = (kind != "urfix"))
-  mdl_h0_null_cont <- con$mdl_h0_control
-  mdl_h1_null_cont <- con$mdl_h1_control
-  if (is.null(con$use_diff_init_sim) == FALSE){
-    if (k0 > 1) mdl_h0_null_cont$use_diff_init <- con$use_diff_init_sim
-    mdl_h1_null_cont$use_diff_init <- con$use_diff_init_sim
-  }
-  mdl_h1_null_cont$init_method <- con$init_method
+  sim_con <- .sim_fit_controls(con, k0)
+  mdl_h0_null_cont <- sim_con$h0
+  mdl_h1_null_cont <- sim_con$h1
   if (con$workers > 0 && con$workers > con$N){
     message(fn_name, ": capping workers at N = ", con$N, " (", con$workers, " requested).")
     con$workers <- con$N
@@ -248,11 +178,11 @@
   }
   sim_one <- function(mdl_sim){
     if (con$workers > 0){
-      LR_samp_dist_par(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+      LR_samp_dist_par(mdl_sim, k1, con$N, con$burnin, Z, mdl_h0_null_cont, mdl_h1_null_cont,
                        con$workers, seed = wseed,
                        predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
     } else {
-      LR_samp_dist(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+      LR_samp_dist(mdl_sim, k1, con$N, con$burnin, Z, mdl_h0_null_cont, mdl_h1_null_cont,
                    predrawn_eps, predrawn_state_rand)
     }
   }

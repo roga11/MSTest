@@ -185,6 +185,123 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 }
 
 
+# Observed side of a Monte Carlo likelihood ratio test, shared by LMCLRTest(),
+# MMCLRTest() and the augmented tests: fit the null model, carry its restrictions
+# over to the alternative, fit the alternative (with warm starts built from the
+# null fit), check convergence if asked, and compute the observed statistic.
+# The simulated samples are treated by the same rules in LR_samp_dist().
+# 'canonical = TRUE' orders the regimes of the null fit by persistence (boundary
+# procedures). Returns both fits, the settings with the model controls as used,
+# and the observed statistic.
+.lr_observed <- function(Y, p, q, k0, k1, Z, con, fn_name, canonical = FALSE){
+  # ----- Random starting values of the fits are reproducible with mc_seed
+  if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
+  # ----- Null model
+  mdl_h0 <- estimMdl(Y, p, q, k0, Z, con$mdl_h0_control)
+  # Regimes ordered by persistence: transient regimes first, absorbing regime
+  # last. Everything after this point uses that order. No random numbers used.
+  if (canonical){
+    mdl_h0 <- canonicalize_regimes(mdl_h0, by = "persistence")
+  }
+  # ----- Alternative model. Restrictions stated for the null and not for the
+  # alternative (switching of mean or variance, stationarity margin, variance
+  # constraint) are carried over, so that the null is nested in the alternative.
+  con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
+  con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, fn_name, p)
+  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
+  if ((con$init_method == "warmstart") && (k1 > 1)){
+    # Starting values built from the null fit (see warmstart_theta()) are
+    # added to the random ones. They use no random numbers. LR_samp_dist()
+    # does the same for every simulated sample.
+    # `[[` and not `$`: `$` matches partial names, so a mistyped control name
+    # would be read as the flag.
+    con$mdl_h1_control$init_theta_extra <- warmstart_theta(mdl_h0, k1,
+                                                           msmu = con$mdl_h1_control[["msmu"]],
+                                                           msvar = con$mdl_h1_control[["msvar"]])
+  }
+  mdl_h1 <- estimMdl(Y, p, q, k1, Z, con$mdl_h1_control)
+  # A warm start of the wrong length is not used by the fit; say so.
+  ws_extra <- con$mdl_h1_control$init_theta_extra
+  if (!is.null(ws_extra) && (length(ws_extra) > 0) &&
+      any(vapply(ws_extra, length, 0L) != length(mdl_h1$theta))){
+    warning("the warm starts did not match the alternative model's parameter vector ",
+            "and were discarded.", call. = FALSE)
+  }
+  con$mdl_h0_control <- mdl_h0$control
+  con$mdl_h1_control <- mdl_h1$control
+  # With different stationarity margins the null is not nested in the
+  # alternative.
+  d0 <- con[["mdl_h0_control"]][["stationarity_constraint"]]
+  d1 <- con[["mdl_h1_control"]][["stationarity_constraint"]]
+  if (!is.null(d0) && !is.null(d1) && !isTRUE(all.equal(as.numeric(d0), as.numeric(d1)))){
+    warning("'stationarity_constraint' differs between mdl_h0_control (", d0, ") and mdl_h1_control (", d1, "); the same margin is required on both sides for the statistic to be a constrained-likelihood ratio.", call. = FALSE)
+  }
+  # The warm starts of the observed fit are not kept in the stored control:
+  # each simulated sample builds its own.
+  con$mdl_h1_control$init_theta_extra <- NULL
+  # ----- Convergence checks, if asked for
+  if (is.null(con$converge_check)==FALSE){
+    if ((con$converge_check=="null") & (mdl_h0$converged==FALSE)){
+      stop("Model under null hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for restricted model.", call. = FALSE)
+    }
+    if ((con$converge_check=="alt") & (mdl_h1$converged==FALSE)){
+      stop("Model under alternative hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for unrestricted model.", call. = FALSE)
+    }
+    if ((con$converge_check=="both") & ((mdl_h0$converged==FALSE) | (mdl_h1$converged==FALSE))){
+      stop("Model did not converge. Run again to use different initial values and/or increase 'maxit' for each models.", call. = FALSE)
+    }
+  }
+  # ----- Observed statistic
+  logL0 <- mdl_h0$logLike
+  logL1 <- mdl_h1$logLike
+  if (k0 > 1){
+    # The one-regime model belongs to the null model, so its log-likelihood
+    # is a lower limit for the log-likelihood of the null fit. The stationarity
+    # margin of the null fit, if any, applies to the one-regime fit as well.
+    # LR_samp_dist() does the same for every simulated sample.
+    mdl_lin_con <- list(getSE = FALSE)
+    if (!is.null(con[["mdl_h0_control"]][["stationarity_constraint"]])){
+      mdl_lin_con$stationarity_constraint <- con[["mdl_h0_control"]][["stationarity_constraint"]]
+    }
+    mdl_lin <- estimMdl(Y, p, q, 1, Z, mdl_lin_con)
+    if (is.finite(mdl_lin$logLike) && (mdl_lin$logLike > logL0)) logL0 <- mdl_lin$logLike
+  }
+  LRT_0 <- -2*(logL0-logL1)
+  if ((is.finite(LRT_0)==FALSE) | (any(is.finite(mdl_h0$theta)==FALSE)) | (any(is.finite(mdl_h1$theta)==FALSE))){
+    stop("LRT_0 or model parameters are not finite. Run again to use different initial values", call. = FALSE)
+  }
+  if (LRT_0 < 0){
+    # The statistic cannot be negative when the null is nested in the
+    # alternative; a negative value comes from the optimization, or from
+    # settings under which the null is not nested. It is set to 0, as for the
+    # simulated statistics.
+    if (LRT_0 < -1e-6){
+      warning(sprintf("%s: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", fn_name, LRT_0), call. = FALSE)
+    }
+    LRT_0 <- 0
+  }
+  names(LRT_0) <- c("LRT_0")
+  list(mdl_h0 = mdl_h0, mdl_h1 = mdl_h1, con = con, LRT_0 = LRT_0)
+}
+
+# Model controls for the fits of the simulated samples: the controls of the
+# observed fits, with 'use_diff_init_sim' starting values if given, and the
+# same warm-start rule as on the observed side.
+.sim_fit_controls <- function(con, k0){
+  mdl_h0_null_cont <- con$mdl_h0_control
+  mdl_h1_null_cont <- con$mdl_h1_control
+  if (is.null(con$use_diff_init_sim)==FALSE){
+    # k0 = 1 nulls are linear models fitted in closed form and do not take
+    # 'use_diff_init'; passing it there would warn once per simulated draw.
+    if (k0>1) mdl_h0_null_cont$use_diff_init <- con$use_diff_init_sim
+    mdl_h1_null_cont$use_diff_init <- con$use_diff_init_sim
+  }
+  # Tell LR_samp_dist to warm-start each draw's alternative fit from that draw's
+  # own null fit (identical procedure to the observed-data side).
+  mdl_h1_null_cont$init_method <- con$init_method
+  list(h0 = mdl_h0_null_cont, h1 = mdl_h1_null_cont)
+}
+
 #' @title Monte Carlo Likelihood Ratio Test
 #' 
 #' @description This function performs the Local Monte Carlo likelihood ratio 
@@ -323,111 +440,19 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # every simulated sample, so the same bound applies on both sides.
   con$mdl_h0_control <- .apply_test_transition_constraint(con$mdl_h0_control, con[["transition_constraint_h0"]], k0, "transition_constraint_h0", "LMCLRTest")
   con$mdl_h1_control <- .apply_test_transition_constraint(con$mdl_h1_control, con[["transition_constraint_h1"]], k1, "transition_constraint_h1", "LMCLRTest")
-  # ----- Seed RNG for reproducible estimation (random initial values in EM)
-  if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
-  # ----- Estimate models using observed data
-  mdl_h0 <- estimMdl(Y, p, q, k0, Z, con$mdl_h0_control)
-  # Resolve the alternative's switching flags before the warm starts are built and
-  # before the alternative is estimated, so the two cannot disagree.
-  con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
-  con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, "LMCLRTest", p)
-  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
-  if ((con$init_method == "warmstart") && (k1 > 1)){
-    # Warm-start the alternative model from the null fit (regime-duplication
-    # embedding, see warmstart_theta); deterministic, so the RNG stream and the
-    # random starts are unaffected. The same rule is applied per draw when
-    # simulating the null distribution (see LR_samp_dist).
-    # `[[` rather than `$`: the latter partial-matches, so a mistyped control name
-    # would be read as the flag and silently build a warm start for the wrong space.
-    con$mdl_h1_control$init_theta_extra <- warmstart_theta(mdl_h0, k1,
-                                                           msmu = con$mdl_h1_control[["msmu"]],
-                                                           msvar = con$mdl_h1_control[["msvar"]])
-  }
-  mdl_h1 <- estimMdl(Y, p, q, k1, Z, con$mdl_h1_control)
-  # The flags are a proxy; what has to hold is that a warm start has the length the
-  # alternative expects, which catches any future cause of a mismatch.
-  ws_extra <- con$mdl_h1_control$init_theta_extra
-  if (!is.null(ws_extra) && (length(ws_extra) > 0) &&
-      any(vapply(ws_extra, length, 0L) != length(mdl_h1$theta))){
-    warning("the warm starts did not match the alternative model's parameter vector ",
-            "and were discarded.", call. = FALSE)
-  }
-  con$mdl_h0_control <- mdl_h0$control
-  con$mdl_h1_control <- mdl_h1$control
-  # The stationarity margin must be the same on both sides: with different
-  # margins the alternative no longer nests the null's constrained space and
-  # the LR statistic loses its constrained-ML meaning.
-  d0 <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-  d1 <- con[["mdl_h1_control"]][["stationarity_constraint"]]
-  if (!is.null(d0) && !is.null(d1) && !isTRUE(all.equal(as.numeric(d0), as.numeric(d1)))){
-    warning("'stationarity_constraint' differs between mdl_h0_control (", d0, ") and mdl_h1_control (", d1, "); the same margin is required on both sides for the statistic to be a constrained-likelihood ratio.")
-  }
-  # Strip the observed-data warm starts from the stored control: they are specific
-  # to the observed null fit; the simulated side rebuilds them per draw.
-  con$mdl_h1_control$init_theta_extra <- NULL
-  # ----- Optional model convergence checks
-  if (is.null(con$converge_check)==FALSE){
-    if ((con$converge_check=="null") & (mdl_h0$converged==FALSE)){
-      stop("Model under null hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for restricted model.")
-    }
-    if ((con$converge_check=="alt") & (mdl_h1$converged==FALSE)){
-      stop("Model under alternative hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for unrestricted model.")
-    }
-    if ((con$converge_check=="both") & ((mdl_h0$converged==FALSE) | (mdl_h1$converged==FALSE))){
-      stop("Model did not converge. Run again to use different initial values and/or increase 'maxit' for each models.")
-    }
-  }
-  # ----- Compute test statistic (LRT_0)
-  logL0 <- mdl_h0$logLike
-  logL1 <- mdl_h1$logLike
-  theta_h0 <- mdl_h0$theta
-  theta_h1 <- mdl_h1$theta
-  if (k0 > 1){
-    # H0 linear floor: the one-regime model is a feasible point of the null space,
-    # so its (closed-form) log-likelihood bounds logL0 from below. Applied
-    # identically per draw when simulating the null (see LR_samp_dist).
-    # The stationarity margin, when set on the null control, carries into the
-    # floor fit: the floor's nesting rationale needs the floor point feasible
-    # in the constrained space, by the same rule on both sides.
-    mdl_lin_con <- list(getSE = FALSE)
-    if (!is.null(con[["mdl_h0_control"]][["stationarity_constraint"]])){
-      mdl_lin_con$stationarity_constraint <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-    }
-    mdl_lin <- estimMdl(Y, p, q, 1, Z, mdl_lin_con)
-    if (is.finite(mdl_lin$logLike) && (mdl_lin$logLike > logL0)) logL0 <- mdl_lin$logLike
-  }
-  LRT_0 <- -2*(logL0-logL1)
-  # ----- Perform check of test stat and model parameters
-  if ((is.finite(LRT_0)==FALSE) | (any(is.finite(theta_h0)==FALSE)) | (any(is.finite(theta_h1)==FALSE))){
-    stop("LRT_0 or model parameters are not finite. Run again to use different initial values")
-  }
-  if (LRT_0 < 0){
-    # LR >= 0 by construction for nested models (the null fit embeds into the
-    # alternative space with equal likelihood); a negative value comes from the
-    # optimization, or from settings under which the null is not nested in the
-    # alternative. Cap at 0, identically to the simulated statistics.
-    if (LRT_0 < -1e-6){
-      warning(sprintf("LMCLRTest: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", LRT_0))
-    }
-    LRT_0 <- 0
-  }
-  names(LRT_0) <- c("LRT_0")
+  # ----- Fit both models to the observed data and compute the observed statistic
+  obs <- .lr_observed(Y, p, q, k0, k1, Z, con, "LMCLRTest")
+  mdl_h0 <- obs$mdl_h0
+  mdl_h1 <- obs$mdl_h1
+  con <- obs$con
+  LRT_0 <- obs$LRT_0
   # ----- Simulate sample null distribution. Each simulated sample has as many
   # observations as the observed one (see .sim_null_model()), and its fits
   # receive the regressor rows of all dates.
   mdl_sim <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]])
-  Zsim <- Z
-  mdl_h0_null_cont <- con$mdl_h0_control
-  mdl_h1_null_cont <- con$mdl_h1_control
-  if (is.null(con$use_diff_init_sim)==FALSE){
-    # k0 = 1 nulls are linear models fitted in closed form and do not take
-    # 'use_diff_init'; passing it there would warn once per simulated draw.
-    if (k0>1) mdl_h0_null_cont$use_diff_init <- con$use_diff_init_sim
-    mdl_h1_null_cont$use_diff_init <- con$use_diff_init_sim
-  }
-  # Tell LR_samp_dist to warm-start each draw's alternative fit from that draw's
-  # own null fit (identical procedure to the observed-data side).
-  mdl_h1_null_cont$init_method <- con$init_method
+  sim_con <- .sim_fit_controls(con, k0)
+  mdl_h0_null_cont <- sim_con$h0
+  mdl_h1_null_cont <- sim_con$h1
   # ----- Pre-draw innovations for reproducibility when mc_seed is set
   predrawn_eps <- NULL
   predrawn_state_rand <- NULL
@@ -448,11 +473,11 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     con$workers <- con$N
   }
   if (con$workers>0){
-    LRN <- LR_samp_dist_par(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+    LRN <- LR_samp_dist_par(mdl_sim, k1, con$N, con$burnin, Z, mdl_h0_null_cont, mdl_h1_null_cont,
                               con$workers, seed = con$mc_seed,
                               predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
   }else{
-    LRN <- LR_samp_dist(mdl_sim, k1, con$N, con$burnin, Zsim, mdl_h0_null_cont, mdl_h1_null_cont,
+    LRN <- LR_samp_dist(mdl_sim, k1, con$N, con$burnin, Z, mdl_h0_null_cont, mdl_h1_null_cont,
                           predrawn_eps, predrawn_state_rand)
   }
   # ----- Drop non-finite (failed) draws and check the null distribution is non-empty
@@ -475,582 +500,6 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   return(MCLRTest_output)
 }
 
-
-# ---------------------------------------------------------------------------- #
-# Column-stochastic parameterization of the MMC transition-matrix search.
-#
-# The optimizer would otherwise perturb the k0^2 entries of P independently, so
-# a candidate satisfies "every column sums to 1" only by a measure-zero
-# coincidence and nearly every candidate fails the colsum gate. Instead, only
-# the free entries of each column (k0-1 of them) are searched; the remaining
-# entry is derived as 1 - sum(free). theta itself, theta_P_ind, SEs, names, and
-# every reported field stay in full k0^2 coordinates -- only the optimizer's
-# search vector is reduced.
-
-# Choose the entry of each P column to derive (never searched), fixed from
-# theta_0 for the whole search. The largest entry in the column is derived,
-# which maximizes the room the free entries have before it leaves [0,1].
-# 'fixed_full_idx' excludes positions a caller has pinned (the boundary face
-# search pins the absorbing column and the clean block) from being eligible.
-# A column ALL of whose entries are pinned needs no derived entry -- its
-# values come from the pins, and the caller asserts once that they sum to 1
-# -- so it is marked NA and skipped by the reassembly and feasibility steps.
-.mmc_derived_P_index <- function(theta_0, theta_P_ind, k0, fixed_full_idx = integer(0)){
-  full_idx <- which(as.numeric(theta_P_ind) == 1)
-  if (length(full_idx) != k0*k0){
-    stop("MMC_bounds: theta_P_ind does not mark k0^2 entries of theta; cannot reduce the transition-matrix search.")
-  }
-  # vec(P) is stored column-major in theta, so filling a k0 x k0 matrix
-  # column-major with these positions recovers exactly which theta index is
-  # column j, row i of P.
-  pos_mat <- matrix(full_idx, k0, k0)
-  derived_full_idx <- rep(NA_integer_, k0)
-  for (j in seq_len(k0)){
-    col_positions <- pos_mat[, j]
-    eligible <- setdiff(col_positions, fixed_full_idx)
-    if (length(eligible) > 0L){
-      derived_full_idx[j] <- eligible[which.max(theta_0[eligible])]
-    }
-  }
-  list(pos_mat = pos_mat, derived_full_idx = derived_full_idx, full_idx = full_idx)
-}
-
-# Full-length theta from a reduced (free-coordinates-only) vector: write any
-# pinned coordinates first, copy the free entries into place, then set each
-# column's derived entry to 1 - sum(the OTHER entries of that column, pinned
-# included -- the loop sums every non-derived position, so writing pins first
-# is sufficient). A column all of whose non-derived entries are free (the
-# ordinary case) reassembles exactly, to machine precision (verified at 0.0
-# over 200k random draws at k0 in {3,4,5,8} during the spec's stage-0 review).
-# A column with no derived entry (NA: every entry pinned, boundary face mode)
-# is skipped -- its values are the pins, asserted to sum to 1 where they are
-# constructed. Defaults reproduce the pre-pinning behavior exactly.
-.mmc_reassemble_theta <- function(theta_reduced, reduced_idx, derived_full_idx, pos_mat, npar,
-                                  pinned_idx = integer(0), pinned_vals = numeric(0)){
-  theta_full <- numeric(npar)
-  if (length(pinned_idx) > 0) theta_full[pinned_idx] <- pinned_vals
-  theta_full[reduced_idx] <- as.numeric(theta_reduced)
-  for (j in seq_len(ncol(pos_mat))){
-    if (is.na(derived_full_idx[j])) next
-    col_positions <- pos_mat[, j]
-    free_in_col <- setdiff(col_positions, derived_full_idx[j])
-    theta_full[derived_full_idx[j]] <- 1 - sum(theta_full[free_in_col])
-  }
-  theta_full
-}
-
-# Wraps an already-CRN-wrapped MMC objective (obj_min, which returns -pval, or
-# obj_max, which returns pval) so it accepts the REDUCED search vector: reassemble
-# to full theta, and if a derived entry falls outside the admissible region OR
-# its own eps/CI box (the box MMC_bounds already built for that position, so no
-# separate computation is needed), penalize the candidate WITHOUT calling the
-# wrapped objective -- consuming no random numbers, at the ~10-flop cost the
-# spec anticipated, exactly mirroring the colsum-gate rejection this replaces.
-# A naive clamp instead of a penalty would not just move the candidate but break
-# the column-sum identity itself (free entries can sum to more than 1, driving
-# the clamped derived entry negative), which trips the simulators' own hard
-# check and burns simulation draws before being penalized anyway; unreachable in
-# practice under the largest-entry rule, so penalizing costs nothing.
-.mmc_reduced_wrap <- function(objfn_full, reduced_idx, derived_full_idx, pos_mat, npar,
-                              theta_low, theta_upp, P_low, P_upp, penalty_value,
-                              pinned_idx = integer(0), pinned_vals = numeric(0)){
-  force(objfn_full); force(reduced_idx); force(derived_full_idx); force(pos_mat)
-  force(npar); force(theta_low); force(theta_upp); force(P_low); force(P_upp); force(penalty_value)
-  force(pinned_idx); force(pinned_vals)
-  # Columns with no derived entry (NA: fully pinned, boundary face mode) carry
-  # no feasibility check here -- their values are constants asserted to sum to
-  # 1 where they are constructed. Indexing with the NA left in would propagate
-  # NA into the feasibility comparison and crash `if (infeasible)`.
-  derived_chk <- derived_full_idx[!is.na(derived_full_idx)]
-  function(theta_reduced, ...){
-    theta_full <- .mmc_reassemble_theta(theta_reduced, reduced_idx, derived_full_idx, pos_mat, npar,
-                                        pinned_idx, pinned_vals)
-    dv <- theta_full[derived_chk]
-    infeasible <- any(dv < P_low) || any(dv > P_upp) ||
-      any(dv < theta_low[derived_chk]) || any(dv > theta_upp[derived_chk])
-    if (infeasible) return(penalty_value)
-    objfn_full(theta_full, ...)
-  }
-}
-
-# A per-coordinate box cannot express positive definiteness, so for a
-# multivariate model the searched set is the box intersected with the
-# admissible parameter space: a candidate whose assembled regime covariance is
-# not positive definite is excluded from the sup -- penalized like the other
-# inadmissible-candidate gates (correct sign for the objective's direction,
-# never a value that can win the max), before any simulation and consuming no
-# random numbers. This wraps the FULL-coordinate objective, so the reduced-
-# search layer reassembles first and this check sees complete vech segments.
-# The reference evaluations (the fitted theta, the face projection) bypass the
-# search wrappers entirely and are exempt, as they are for the other gates.
-.mmc_admissible_wrap <- function(objfn, psd_blocks, q, penalty_value, count_env){
-  force(objfn); force(psd_blocks); force(q); force(penalty_value); force(count_env)
-  function(theta_full, ...){
-    for (bidx in psd_blocks){
-      Sig <- covar_unvech(as.numeric(theta_full)[bidx], q)
-      lam <- eigen((Sig + t(Sig)) / 2, symmetric = TRUE, only.values = TRUE)$values
-      if (min(lam) <= .mmc_psd_tol(max(lam))){
-        count_env$pd_hits <- count_env$pd_hits + 1L
-        return(penalty_value)
-      }
-    }
-    objfn(theta_full, ...)
-  }
-}
-
-# With an estimation stationarity margin in force (box_match_constraints), the
-# searched set is the box intersected with {companion spectral radius <= 1 -
-# delta}. At p = 1 the box clamp already enforces it; for p >= 2 that set is
-# not a box, so a candidate outside it is excluded here before any simulation,
-# consuming no random numbers, like the other inadmissible-candidate gates.
-# Wraps the FULL-coordinate objective; the reference evaluation at the fitted
-# theta bypasses it (a constrained fit satisfies the margin by construction).
-.mmc_margin_wrap <- function(objfn, phi_idx, radius_bound, penalty_value, count_env){
-  force(objfn); force(phi_idx); force(radius_bound); force(penalty_value); force(count_env)
-  function(theta_full, ...){
-    ph <- as.numeric(theta_full)[phi_idx]
-    if (!all(is.finite(ph)) || .phi_companion_radius(ph) > radius_bound + 1e-12){
-      count_env$margin_hits <- count_env$margin_hits + 1L
-      return(penalty_value)
-    }
-    objfn(theta_full, ...)
-  }
-}
-
-# Records every candidate the optimizer evaluates (reduced coordinates) and its
-# objective value into 'rec_env' before delegating. A pure bookkeeping closure:
-# consumes no random numbers and changes no numeric result, so it runs
-# unconditionally and the harvest fields (feval, evaluated_range) are exact for
-# every optimizer -- pso's own trace stores candidates only when trace > 0
-# (i.e. never under silence = TRUE, exactly the batch configuration), and
-# GenSA/GA never store them at all.
-.mmc_record_wrap <- function(objfn, rec_env){
-  force(objfn); force(rec_env)
-  function(theta_reduced, ...){
-    val <- objfn(theta_reduced, ...)
-    n <- rec_env$n + 1L
-    rec_env$n <- n
-    rec_env$X[[n]] <- as.numeric(theta_reduced)
-    rec_env$v[n] <- as.numeric(val)[1L]
-    val
-  }
-}
-# ---------------------------------------------------------------------------- #
-
-# 'eps' may be a scalar (recycled to every coordinate) or a vector of
-# length(theta_0), so the search half-width can differ per parameter. A length
-# that merely divides length(theta_0) evenly would recycle silently with no
-# warning, so only exactly 1 or length(theta_0) is accepted. eps = 0 is valid
-# (typically relying entirely on CI_union to widen the box) but GenSA specifically
-# treats a genuinely zero-width bound as invalid ("Lower and upper bounds are not
-# consistent"), unlike pso/GA, which handle it fine; when the chosen optimizer is
-# GenSA and CI_union (or a phi_low/P_low-type clamp) hasn't already widened a
-# zero entry by the time the final box is built, that entry is nudged to 1e-8,
-# which GenSA accepts. Returns the (possibly nudged) eps, so callers must use
-# the return value, not the original input.
-.validate_mmc_eps <- function(eps, n_theta, fn_name = "MMC_bounds", method = NULL){
-  if (!is.numeric(eps) || !(length(eps) %in% c(1L, n_theta))){
-    stop(fn_name, ": 'eps' must have length 1 or length(theta_0) = ", n_theta,
-         " (received length ", length(eps), "). A length that merely divides ",
-         n_theta, " evenly is not accepted: it would recycle silently rather than ",
-         "apply to the parameter block a user likely intended.")
-  }
-  if (any(!is.finite(eps))){
-    stop(fn_name, ": 'eps' must be finite (received ",
-         paste(eps[!is.finite(eps)], collapse = ", "), ").")
-  }
-  if (any(eps < 0)){
-    stop(fn_name, ": 'eps' must be non-negative (received ",
-         paste(eps[eps < 0], collapse = ", "), ").")
-  }
-  if (isTRUE(method == "GenSA") && any(eps == 0)){
-    eps[eps == 0] <- 1e-8
-  }
-  eps
-}
-
-# A box-shaping control (phi_low/phi_upp/P_low/P_upp/variance_constraint) that is
-# non-finite -- an NA typo, most plausibly -- would otherwise flow silently into
-# theta_low/theta_upp and only surface later as an opaque `if (NA)` crash in the
-# box-shape checks below, far from the actual mistake. allow_null = FALSE is for
-# controls that always carry a real default (e.g. variance_constraint = 0.01) and
-# are unconditionally used, so NULL itself is also a mistake, not a "skip" signal.
-.validate_box_control <- function(x, nm, fn_name, allow_null = TRUE){
-  if (is.null(x)){
-    if (allow_null) return(x)
-    stop(fn_name, ": '", nm, "' must not be NULL.")
-  }
-  if (!is.numeric(x) || any(!is.finite(x))){
-    stop(fn_name, ": '", nm, "' must be finite (received ",
-         paste(x, collapse = ", "), ").")
-  }
-  x
-}
-
-# 'box_include' supplies, per parameter, a value or a range the search box
-# must contain (NA = leave that coordinate alone): a vector with one value per
-# parameter, or a 2-row matrix (lower end, upper end) with one column per
-# parameter. The length (number of columns) must be exactly length(theta_0) --
-# no recycling of any kind, since a stretch aimed at the wrong coordinate is
-# the failure mode -- and every non-NA entry finite. Returns the lower and
-# upper ends as two vectors (equal for a single value).
-.validate_box_include <- function(x, n_theta, fn_name = "MMC_bounds", nm = NULL){
-  if (is.null(x)) return(x)
-  who <- function(i) if (is.null(nm)) paste("position", i) else nm[i]
-  par_list <- if (is.null(nm)) "" else paste0(": ", paste(nm, collapse = ", "))
-  # rep(NA, n) is logical, and the natural way to write an all-NA vector;
-  # accept it as the numeric all-NA no-op it clearly means.
-  if (is.logical(x) && all(is.na(x))) storage.mode(x) <- "numeric"
-  if (!is.numeric(x)){
-    stop(fn_name, ": 'box_include' must be a numeric vector (received ",
-         class(x)[1], "), with NA for coordinates that are not stretched.")
-  }
-  if (is.matrix(x)){
-    # a range per parameter: row 1 = lower end, row 2 = upper end
-    if (nrow(x) != 2L || ncol(x) != n_theta){
-      stop(fn_name, ": 'box_include' given as a matrix must have 2 rows (lower end, upper end) and one column per parameter of the null model (",
-           n_theta, par_list, "); it has ", nrow(x), " row(s) and ", ncol(x), " column(s). Use an NA column for a parameter that is left alone.")
-    }
-    lo <- as.numeric(x[1, ]); up <- as.numeric(x[2, ])
-    half <- xor(is.na(lo), is.na(up))
-    if (any(half)){
-      stop(fn_name, ": 'box_include' gives only one end of the range for ",
-           paste(who(which(half)), collapse = ", "), "; give both ends, or NA for both.")
-    }
-  } else {
-    if (length(x) != n_theta){
-      stop(fn_name, ": 'box_include' given as a vector must have one entry per parameter of the null model (",
-           n_theta, par_list, "); it has ", length(x), ". Use NA for a parameter that is left alone.")
-    }
-    lo <- as.numeric(x); up <- lo
-  }
-  if (any(is.infinite(c(lo, up)) | is.nan(c(lo, up)))){
-    bad <- unique(c(lo, up)[is.infinite(c(lo, up)) | is.nan(c(lo, up))])
-    stop(fn_name, ": 'box_include' entries must be finite or NA (received ",
-         paste(bad, collapse = ", "), ").")
-  }
-  inv <- which(!is.na(lo) & lo > up)
-  if (length(inv) > 0){
-    stop(fn_name, ": 'box_include' gives a range whose lower end is above its upper end for ",
-         paste(who(inv), collapse = ", "), ".")
-  }
-  list(low = lo, upp = up)
-}
-
-# 'estim_union' says, per parameter, whether the interval built around the
-# estimate (eps, CI_union) is part of the search box. TRUE (the default) for
-# every parameter is the ordinary box. A single value is used for all
-# parameters; otherwise one value per parameter.
-.validate_estim_union <- function(x, n_theta, fn_name = "MMC_bounds", nm = NULL){
-  if (is.null(x)) return(rep(TRUE, n_theta))
-  if (!is.logical(x) || anyNA(x) || !(length(x) %in% c(1L, n_theta))){
-    stop(fn_name, ": 'estim_union' must be TRUE or FALSE, or a logical vector with one entry per parameter of the null model (",
-         n_theta, if (is.null(nm)) "" else paste0(": ", paste(nm, collapse = ", ")), "), without NA.")
-  }
-  if (length(x) == 1L) rep(x, n_theta) else as.logical(x)
-}
-
-# Starting point of the search when the estimate lies outside the box (possible
-# only for parameters with estim_union = FALSE): each coordinate is moved to the
-# nearest point of its interval. A transition column with an entry outside its
-# interval is replaced by the point of {entries within their intervals, sum 1}
-# closest to the estimated column (Euclidean projection: clamp(y - lambda) with
-# lambda solving the sum condition), so that the start is a transition matrix.
-.mmc_project_start <- function(theta_0, theta_low, theta_upp, P_ind, k){
-  th <- pmin(pmax(as.numeric(theta_0), theta_low), theta_upp)
-  if (isTRUE(k > 1)){
-    Ppos <- which(as.numeric(P_ind) == 1)
-    for (j in seq_len(k)){
-      idx <- Ppos[((j - 1) * k + 1):(j * k)]
-      y <- as.numeric(theta_0)[idx]; l <- theta_low[idx]; u <- theta_upp[idx]
-      if (all(y >= l & y <= u)) next
-      if (sum(l) > 1 + 1e-12 || sum(u) < 1 - 1e-12){
-        stop("MMCLRTest: the search box leaves no admissible values for column ", j,
-             " of the transition matrix (its intervals cannot sum to 1: lower ends sum to ",
-             signif(sum(l), 6), ", upper ends to ", signif(sum(u), 6), ").", call. = FALSE)
-      }
-      g <- function(lam) sum(pmin(pmax(y - lam, l), u)) - 1
-      lam_lo <- min(y - u); lam_hi <- max(y - l)
-      lam <- if (g(lam_lo) <= 0) lam_lo else if (g(lam_hi) >= 0) lam_hi else
-        stats::uniroot(g, c(lam_lo, lam_hi), tol = 1e-14)$root
-      th[idx] <- pmin(pmax(y - lam, l), u)
-    }
-  }
-  th
-}
-
-# The moment-anchored ranges R for the boundary search's rough block. Kept
-# overridable but never auto-narrowed: the size bound of the boundary theory is
-# alpha + Pr[theta_r0 outside R], so a too-narrow R errs anti-conservative.
-.validate_boundary_R <- function(bR, fn_name = "MMCLRTest"){
-  def <- list(mu_mult = 5, sigma_mult = 4, p_range = c(0.05, 0.95))
-  if (is.null(bR)) bR <- list()
-  if (!is.list(bR)) stop(fn_name, ": 'boundary_R' must be a list.")
-  bad <- setdiff(names(bR), names(def))
-  if (length(bad) > 0) stop(fn_name, ": unknown names in boundary_R: ", paste(bad, collapse = ", "))
-  bR <- utils::modifyList(def, bR)
-  if (!is.numeric(bR$mu_mult) || length(bR$mu_mult) != 1 || !is.finite(bR$mu_mult) || bR$mu_mult <= 0)
-    stop(fn_name, ": boundary_R$mu_mult must be a single finite positive number.")
-  if (!is.numeric(bR$sigma_mult) || length(bR$sigma_mult) != 1 || !is.finite(bR$sigma_mult) || bR$sigma_mult <= 0)
-    stop(fn_name, ": boundary_R$sigma_mult must be a single finite positive number.")
-  if (!is.numeric(bR$p_range) || length(bR$p_range) != 2 || any(!is.finite(bR$p_range)) ||
-      bR$p_range[1] <= 0 || bR$p_range[2] >= 1 || bR$p_range[1] >= bR$p_range[2])
-    stop(fn_name, ": boundary_R$p_range must be two increasing values strictly inside (0, 1).")
-  bR
-}
-
-# Index sets for the boundary search's blocks, on a CANONICALIZED fit
-# (canonicalize_regimes: transient regime first, absorbing regime last).
-# The rough block is what only the transient era identifies: the SWITCHING
-# parameters' transient entries plus the transient column of P. Parameters the
-# whole sample identifies -- a non-switching common mean/variance, the AR
-# coefficients, the exogenous-regressor coefficients (betaZ never switches),
-# and the absorbing regime's own parameters -- are clean. For a multivariate
-# fit the switching blocks are per-regime vech(Sigma) segments; the transient
-# segment's internal structure (which entries are variances, and which series
-# pair each covariance couples) is returned so the moment-anchored ranges can
-# be built per coordinate.
-.mmc_boundary_blocks <- function(mdl_h0){
-  k0 <- mdl_h0$k
-  q  <- mdl_h0$q
-  Nsig <- q * (q + 1) / 2
-  P_idx <- which(as.numeric(mdl_h0$theta_P_ind) == 1)
-  pos_mat <- matrix(P_idx, k0, k0)
-  mu_idx  <- which(as.numeric(mdl_h0$theta_mu_ind) == 1)
-  sig_idx <- which(as.numeric(mdl_h0$theta_sig_ind) == 1)
-  rough_mu <- integer(0); rough_sig <- integer(0); clean_idx <- integer(0)
-  if (isTRUE(mdl_h0$msmu)){
-    rough_mu  <- mu_idx[seq_len((k0 - 1) * q)]
-    clean_idx <- c(clean_idx, mu_idx[((k0 - 1) * q + 1):(k0 * q)])
-  } else {
-    clean_idx <- c(clean_idx, mu_idx)
-  }
-  if (isTRUE(mdl_h0$msvar)){
-    rough_sig <- sig_idx[seq_len((k0 - 1) * Nsig)]
-    clean_idx <- c(clean_idx, sig_idx[((k0 - 1) * Nsig + 1):(k0 * Nsig)])
-  } else {
-    clean_idx <- c(clean_idx, sig_idx)
-  }
-  if (mdl_h0$p > 0){
-    clean_idx <- c(clean_idx, which(as.numeric(mdl_h0$theta_phi_ind) == 1))
-  }
-  if (!is.null(mdl_h0$theta_x_ind)){
-    clean_idx <- c(clean_idx, which(as.numeric(mdl_h0$theta_x_ind) == 1))
-  }
-  # vech(Sigma) stacks the lower triangle column by column (covar_vech), so
-  # the r-th entry of a regime's segment couples the series pair vech_pairs[r, ].
-  # theta_var_ind marks the variance (diagonal) entries within each segment.
-  # For every rough off-diagonal entry, the theta POSITIONS of the two
-  # variances it couples are resolved within that entry's OWN segment, so the
-  # Cauchy-Schwarz ranges downstream are per-regime by construction, for any
-  # number of transient regimes.
-  vech_pairs <- which(lower.tri(diag(q), diag = TRUE), arr.ind = TRUE)
-  vech_pairs <- vech_pairs[order(vech_pairs[, "col"], vech_pairs[, "row"]), , drop = FALSE]
-  var_ind <- as.numeric(mdl_h0$theta_var_ind)
-  rough_sig_diag <- rough_sig[var_ind[rough_sig] == 1]
-  rough_sig_off  <- rough_sig[var_ind[rough_sig] == 0]
-  diag_within <- which(vech_pairs[, 1] == vech_pairs[, 2])   # vech position of (i,i), i = 1..q
-  off_within  <- which(vech_pairs[, 1] != vech_pairs[, 2])
-  n_seg <- length(rough_sig) %/% Nsig
-  off_diag_i <- integer(0); off_diag_j <- integer(0)
-  for (m in seq_len(n_seg)){
-    seg <- rough_sig[((m - 1) * Nsig + 1):(m * Nsig)]
-    off_diag_i <- c(off_diag_i, seg[diag_within[vech_pairs[off_within, 1]]])
-    off_diag_j <- c(off_diag_j, seg[diag_within[vech_pairs[off_within, 2]]])
-  }
-  list(rough_mu = rough_mu, rough_sig = rough_sig,
-       rough_sig_diag = rough_sig_diag, rough_sig_off = rough_sig_off,
-       off_diag_i = off_diag_i, off_diag_j = off_diag_j,
-       Nsig = Nsig, n_transient_seg = n_seg, clean_idx = clean_idx,
-       trans_P_idx = as.integer(pos_mat[, seq_len(k0 - 1)]),
-       abs_diag_idx = pos_mat[k0, k0],
-       abs_off_idx  = pos_mat[seq_len(k0 - 1), k0],
-       pos_mat = pos_mat)
-}
-
-# The moment anchors themselves, from the observed estimation sample, per
-# series. The variance lower end is the variance floor of the estimation
-# (already the admissible lower bound of the estimation itself; for q > 1 under
-# the "relative" rule, c times each series' variance in the one-regime fit); when
-# the floor is disabled it is stored as 0, and the fallback is the same
-# variance_constraint * theta_0 lower bound the ordinary box enforces (per
-# coordinate, computed by the caller, so this returns NA there and the caller
-# substitutes). Covariance off-diagonal ranges are NOT built here: they are
-# +/- sqrt(U_i * U_j) with U_i the REALIZED diagonal upper ends, so they are
-# derived by the caller after the diagonal ranges are final -- under a common
-# multiplier that equals sigma_mult * s_i * s_j, but it stays the correct
-# Cauchy-Schwarz object when the realized uppers differ per coordinate. Any
-# positive semi-definite matrix whose diagonals lie within their ranges then
-# has its off-diagonals within these automatically, so the maintained
-# containment assumption for the covariance block reduces to the diagonal
-# statement.
-.mmc_R_ranges <- function(mdl_h0, bR, fn_name = "MMC_bounds"){
-  ym <- as.matrix(mdl_h0$y)
-  ybar <- colMeans(ym)
-  s_y  <- apply(ym, 2, stats::sd)
-  # Lower end of each series' variance range: the smallest value a diagonal
-  # entry can take under the variance floor of the estimation. Under the
-  # "relative" rule that is c times the series' variance in the one-regime fit;
-  # otherwise the floor itself.
-  sc <- mdl_h0$sigma_con
-  sig_low <- if (!is.null(sc) && isTRUE(sc$lo > 0)){
-    if (isTRUE(sc$rel)) sc$lo * diag(as.matrix(sc$sigma_lin)) else rep(sc$lo, ncol(ym))
-  }else if (is.null(sc) && isTRUE(mdl_h0$sigma_floor > 0)){
-    rep(mdl_h0$sigma_floor, ncol(ym))
-  }else{
-    rep(NA_real_, ncol(ym))
-  }
-  sig_upp <- bR$sigma_mult * s_y^2
-  if (all(is.finite(sig_low)) && any(sig_low > sig_upp)){
-    stop(fn_name, ": the regime-variance floor (", paste(signif(sig_low, 6), collapse = ", "),
-         ") exceeds a transient-variance range upper end (",
-         paste(signif(sig_upp[sig_low > sig_upp], 6), collapse = ", "),
-         "); the moment-anchored variance range is empty. This can only happen ",
-         "on a degenerate sample or with a very small boundary_R$sigma_mult.")
-  }
-  list(mu_low = ybar - bR$mu_mult * s_y, mu_upp = ybar + bR$mu_mult * s_y,
-       sig_low = sig_low, sig_upp = sig_upp,
-       p_low = bR$p_range[1], p_upp = bR$p_range[2])
-}
-
-# Smallest-eigenvalue admissibility tolerance for an assembled covariance
-# candidate: strictly positive and scaled to the matrix, sitting just above the
-# Cholesky feasibility boundary -- anything admitted is simulable, and only
-# nearly-singular candidates at rounding level are excluded. Deliberately NOT
-# the EM eigenvalue floor: the floor is an estimation-space device the true
-# covariance need not satisfy (a matrix with in-range diagonals can have a
-# smallest eigenvalue far below it), and gating on it would silently
-# strengthen the maintained containment assumption beyond the diagonal
-# statement the size bound reports.
-.mmc_psd_tol <- function(lam_max){
-  1e-12 * max(lam_max, .Machine$double.xmin)
-}
-
-# Deterministic positive-definiteness repair by off-diagonal shrinkage:
-# Sigma(s) = D + s * O with D the (positive, in-range) diagonal part and O the
-# off-diagonal part. The repaired matrix must CLEAR THE SEARCH GATE'S OWN
-# admissibility criterion (.mmc_admissible_wrap tests the smallest eigenvalue
-# against .mmc_psd_tol of the largest), with an interior safety margin --
-# landing merely on the positive side of singular would hand the optimizer a
-# seed its first evaluation rejects. lambda_min(Sigma(s)) is concave in s and
-# lambda_max convex (each an extremum over linear functions of s), so the
-# margin criterion g(s) = lambda_min - margin * tol(lambda_max) is concave
-# with g(0) > 0 for any positive diagonal: the admissible s form an interval
-# containing 0, and the largest admissible s is found by bisection. Shrinking
-# toward the diagonal keeps every coordinate inside its own range (the
-# off-diagonal ranges are symmetric about 0 and the diagonals are untouched),
-# which an eigenvalue clip would not.
-.psd_repair_shrink <- function(Sig, iter = 60L, margin = 10){
-  D <- diag(diag(Sig))
-  O <- Sig - D
-  clears_gate <- function(s){
-    m <- D + s * O
-    lam <- eigen((m + t(m)) / 2, symmetric = TRUE, only.values = TRUE)$values
-    min(lam) > margin * .mmc_psd_tol(max(lam))
-  }
-  if (clears_gate(1)) return(list(Sigma = Sig, s = 1))
-  lo <- 0; hi <- 1
-  for (i in seq_len(iter)){
-    mid <- (lo + hi) / 2
-    if (clears_gate(mid)) lo <- mid else hi <- mid
-  }
-  list(Sigma = D + lo * O, s = lo)
-}
-
-# The boundary projection of a (canonicalized) fitted theta: the absorbing
-# diagonal set to exactly 1 and its column's off-diagonals to exactly 0,
-# everything else at its estimate. Shared by the face-mode search reference
-# point and aBfixLMCTest's second component so the two can never drift apart.
-.theta_boundary_projection <- function(theta_0, blocks){
-  th <- as.numeric(theta_0)
-  th[blocks$abs_diag_idx] <- 1
-  th[blocks$abs_off_idx]  <- 0
-  names(th) <- names(theta_0)
-  th
-}
-
-# Face-mode box: the face set alone -- rough block over R, clean block pinned
-# at its estimates, absorbing column pinned at (1, 0s). Does NOT go through
-# MMC_bounds' eps/CI construction (none of it applies here); runs the same
-# finiteness and inverted-box checks, with the in-box reference point being
-# the CLAMPED projection (theta_hat itself legitimately lies outside the face).
-.mmc_face_bounds <- function(mdl_h0, con){
-  theta_0 <- mdl_h0$theta
-  blocks  <- .mmc_boundary_blocks(mdl_h0)
-  R <- .mmc_R_ranges(mdl_h0, con$boundary_R, fn_name = "MMCLRTest")
-  theta_low <- as.numeric(theta_0)
-  theta_upp <- as.numeric(theta_0)
-  theta_low[blocks$rough_mu] <- R$mu_low
-  theta_upp[blocks$rough_mu] <- R$mu_upp
-  sig_low <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(blocks$rough_sig_diag))
-             else con$variance_constraint * as.numeric(theta_0)[blocks$rough_sig_diag]
-  theta_low[blocks$rough_sig_diag] <- sig_low
-  theta_upp[blocks$rough_sig_diag] <- R$sig_upp
-  # Covariance off-diagonals: +/- sqrt(U_i * U_j) from the coupled variances'
-  # upper ends, resolved within each entry's own regime segment
-  # (Cauchy-Schwarz; see .mmc_R_ranges).
-  if (length(blocks$rough_sig_off) > 0){
-    off_bound <- sqrt(theta_upp[blocks$off_diag_i] * theta_upp[blocks$off_diag_j])
-    theta_low[blocks$rough_sig_off] <- -off_bound
-    theta_upp[blocks$rough_sig_off] <-  off_bound
-  }
-  theta_low[blocks$trans_P_idx] <- R$p_low
-  theta_upp[blocks$trans_P_idx] <- R$p_upp
-  pinned_idx  <- c(blocks$clean_idx, blocks$abs_diag_idx, blocks$abs_off_idx)
-  pinned_vals <- c(as.numeric(theta_0)[blocks$clean_idx], 1, rep(0, length(blocks$abs_off_idx)))
-  theta_low[pinned_idx] <- pinned_vals
-  theta_upp[pinned_idx] <- pinned_vals
-  # The pinned absorbing column must sum to 1: the reassembly and feasibility
-  # layers rely on it and no longer check it per evaluation, so it is asserted
-  # once here, from the constructed values themselves (protects against any
-  # future edit to the pin construction above).
-  abs_col_sum <- sum(theta_low[c(blocks$abs_diag_idx, blocks$abs_off_idx)])
-  if (abs(abs_col_sum - 1) > 1e-12){
-    stop("MMCLRTest: internal error -- the pinned absorbing column does not sum to 1.")
-  }
-  proj_unclamped <- .theta_boundary_projection(theta_0, blocks)
-  proj_clamped   <- pmin(pmax(proj_unclamped, theta_low), theta_upp)
-  # Coordinate-wise clamping can hand the optimizer a non-positive-definite
-  # transient covariance as its starting point (pso silently drops an
-  # inadmissible seed), so the clamped seed's transient block is repaired
-  # deterministically by off-diagonal shrinkage, which stays inside the box.
-  # The unclamped projection is untouched: it is an EM estimate's boundary
-  # projection, admissible by construction.
-  seed_repair <- list(repaired = FALSE, shrink = 1)
-  q <- mdl_h0$q
-  if (q > 1 && length(blocks$rough_sig) > 0){
-    for (m in seq_len(blocks$n_transient_seg)){
-      seg <- blocks$rough_sig[((m - 1) * blocks$Nsig + 1):(m * blocks$Nsig)]
-      Sig_seed <- covar_unvech(proj_clamped[seg], q)
-      lam <- eigen((Sig_seed + t(Sig_seed)) / 2, symmetric = TRUE, only.values = TRUE)$values
-      if (min(lam) <= .mmc_psd_tol(max(lam))){
-        rep_out <- .psd_repair_shrink(Sig_seed)
-        proj_clamped[seg] <- covar_vech(rep_out$Sigma)
-        seed_repair <- list(repaired = TRUE,
-                            shrink = min(seed_repair$shrink, rep_out$s))
-      }
-    }
-  }
-  names(proj_clamped) <- names(theta_0)
-  if (any(!is.finite(theta_low)) || any(!is.finite(theta_upp))){
-    bad <- which(!is.finite(theta_low) | !is.finite(theta_upp))
-    nm  <- names(theta_0)[bad]; if (is.null(nm)) nm <- paste("position", bad)
-    stop("MMCLRTest: the face search box is non-finite for ", paste(nm, collapse = ", "), ".")
-  }
-  if (any(theta_low > theta_upp)){
-    bad <- which(theta_low > theta_upp)
-    nm  <- names(theta_0)[bad]; if (is.null(nm)) nm <- paste("position", bad)
-    stop("MMCLRTest: the face search box has a lower bound above its upper bound for ",
-         paste(nm, collapse = ", "), "; check 'boundary_R'.")
-  }
-  if (any(proj_clamped < theta_low - 1e-12 | proj_clamped > theta_upp + 1e-12)){
-    stop("MMCLRTest: internal error -- the clamped face projection falls outside the face box.")
-  }
-  list(theta_low = theta_low, theta_upp = theta_upp,
-       pinned_idx = pinned_idx, pinned_vals = pinned_vals,
-       proj_unclamped = proj_unclamped, proj_clamped = proj_clamped,
-       seed_repair = seed_repair)
-}
 
 #' @title MMC nuisance parameter bounds
 #'
@@ -1536,229 +985,26 @@ MMC_bounds <- function(mdl_h0, con){
 #' @example /inst/examples/MMCLRTest_examples.R
 #' @export
 MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
-  # ----- Set control values
-  con <- list(N = 99,
-              burnin = 100,
-              converge_check = NULL,
-              workers = 0,
-              mc_seed = NULL,
-              type = "pso",
-              eps = 0.1,
-              CI_union = TRUE,
-              lambda = 100,
-              stationary_constraint = TRUE,
-              phi_low = NULL,
-              phi_upp = NULL,
-              P_low = 0,
-              P_upp = 1,
-              variance_constraint = 0.01,
-              variance_low = NULL,
-              silence = FALSE,
-              threshold_stop = 1,
-              init_method = "warmstart",
-              crn = TRUE,
-              box_include = NULL,
-              estim_union = TRUE,
-              box_boundary = NULL,
-              boundary_R = NULL,
-              box_match_constraints = FALSE,
-              transition_constraint_h0 = 0,
-              transition_constraint_h1 = 0,
-              Z_burnin = "mean",
-              mdl_h0_control = list(getSE = TRUE),
-              mdl_h1_control = list(getSE = TRUE),
-              use_diff_init_sim = NULL,
-              maxit = 50,
-              optim_control = list())
-  # ----- Perform some checks for controls
-  nmsC <- names(con)
-  con[(namc <- names(control))] <- control
-  if(length(noNms <- namc[!namc %in% nmsC])){
-    warning("unknown names in control: ", paste(noNms,collapse=", "))
-  }
-  con <- .resolve_variance_low(con, namc, "MMCLRTest")
-  con$init_method <- match.arg(con$init_method, c("warmstart", "random"))
-  # Merge (rather than replace) the model-control sublists with their defaults so a
-  # user-supplied sublist that omits e.g. 'getSE' keeps the default instead of
-  # dropping it (a missing getSE previously crashed the CI_union check below).
-  con$mdl_h0_control <- utils::modifyList(list(getSE = TRUE), con$mdl_h0_control)
-  con$mdl_h1_control <- utils::modifyList(list(getSE = TRUE), con$mdl_h1_control)
-  # ----- Perform other checks
-  if (is.matrix(Y)){
-    q <- ncol(Y)
-  }else{
-    stop("Observations Y must be a (T x q) matrix.")
-  }
-  if (k1 <= k0){
-    stop("MMCLRTest: k1 must be greater than k0 (received k0 = ", k0, ", k1 = ", k1, ").")
-  }
-  .check_sim_inputs(Y, Z, con[["Z_burnin"]], "MMCLRTest")
-  if (!is.null(con$estim_union) && (!is.logical(con$estim_union) || anyNA(con$estim_union) || length(con$estim_union) == 0L)){
-    stop("MMCLRTest: 'estim_union' must be TRUE or FALSE, or a logical vector with one entry per parameter of the null model, without NA.")
-  }
-  # ----- Transition bounds given at the level of the test: each is written into
-  # the corresponding model control unless that control states a bound of its
-  # own. The controls are then used for the observed fit and, unchanged, for
-  # every simulated sample, so the same bound applies on both sides.
-  con$mdl_h0_control <- .apply_test_transition_constraint(con$mdl_h0_control, con[["transition_constraint_h0"]], k0, "transition_constraint_h0", "MMCLRTest")
-  con$mdl_h1_control <- .apply_test_transition_constraint(con$mdl_h1_control, con[["transition_constraint_h1"]], k1, "transition_constraint_h1", "MMCLRTest")
-  if ((con$CI_union==TRUE) & ((con$mdl_h0_control$getSE==FALSE) | (con$mdl_h1_control$getSE==FALSE))){
-    con$mdl_h0_control$getSE <- TRUE
-    con$mdl_h1_control$getSE <- TRUE
-    warning("getSE was changed to be 'TRUE' because CI_union is 'TRUE'.")
-  }
-  # ----- Optionally align the nuisance search set with the stationarity margin
-  # used in estimation (control box_match_constraints, off by default).
-  # Estimation constraints and the limits of the search set are independent
-  # settings: a constraint in the model controls restricts the fits (observed
-  # and simulated alike) and by itself leaves the search set unchanged. With
-  # box_match_constraints = TRUE the margin on the autoregressive block is also
-  # imposed on the search set: through phi_low/phi_upp at p = 1, and as a
-  # penalty in the objective wrapper below for p >= 2 (the margin is then a set
-  # on the companion spectral radius, not a box). A bound on the transition
-  # probabilities never limits the search set; use P_low/P_upp for that.
-  if (!is.logical(con$box_match_constraints) || length(con$box_match_constraints) != 1L || is.na(con$box_match_constraints)){
-    stop("MMCLRTest: 'box_match_constraints' must be TRUE or FALSE.")
-  }
-  sc_delta <- .validate_stationarity_constraint(con$mdl_h0_control[["stationarity_constraint"]], "MMCLRTest")
-  margin_active <- con$box_match_constraints && sc_delta > 0 && p > 0 && q == 1
-  if (con$box_match_constraints){
-    if (sc_delta > 0 && p > 0){
-      if (!isTRUE(con$stationary_constraint)){
-        stop("MMCLRTest: 'stationarity_constraint' in mdl_h0_control keeps every fit inside the stationarity margin, but 'stationary_constraint = FALSE' asks the search to leave the stationary region -- contradictory controls. Set box_match_constraints = FALSE to search beyond the estimation constraint set (the search set then no longer matches the maintained null space).")
-      }
-      if (p == 1 && q == 1){
-        con$phi_upp <- if (is.null(con$phi_upp)) 1 - sc_delta else pmin(con$phi_upp, 1 - sc_delta)
-        con$phi_low <- if (is.null(con$phi_low)) -(1 - sc_delta) else pmax(con$phi_low, -(1 - sc_delta))
-      }
-    }
-  }
-  # ----- Boundary box toggle: scope checks before any estimation. The boundary
-  # family convention (transient-start simulation, burnin 0, canonical regime
-  # labeling) is a different maintained model of the data, so a call that
-  # contradicts it errors rather than being silently adjusted.
-  if (!is.null(con$box_boundary)){
-    con$box_boundary <- match.arg(con$box_boundary, c("union", "face"))
-    if (k0 < 2){
-      stop("MMCLRTest: 'box_boundary' requires a null with k0 >= 2 regimes (a one-regime null has no transition matrix, so the boundary face is undefined).")
-    }
-    if (con$burnin != 0){
-      stop("MMCLRTest: 'box_boundary' requires burnin = 0 -- the boundary family simulates every candidate transient-start (the chain initialized in the transient regime), and a burnin would consume the transient era and compare against the wrong process. Set control$burnin = 0 explicitly.")
-    }
-    if (con$P_upp < 1 || con$P_low > 0){
-      stop("MMCLRTest: 'box_boundary' requires P_low = 0 and P_upp = 1 -- the stretched box must reach the absorbing face (p = 1 and 0 entries), and a tighter clamp contradicts it.")
-    }
-    if (identical(con$box_boundary, "face") && !is.null(con$box_include)){
-      stop("MMCLRTest: 'box_include' is not meaningful with box_boundary = \"face\" -- the face set is defined by the boundary_R ranges and the pinned coordinates, not by the eps/CI box that box_include stretches.")
-    }
-    if (identical(con$box_boundary, "face") && is.logical(con$estim_union) && any(!con$estim_union, na.rm = TRUE)){
-      stop("MMCLRTest: 'estim_union = FALSE' is not meaningful with box_boundary = \"face\" -- the face set is defined by the boundary_R ranges and the pinned coordinates, not by intervals around the estimate or ranges given in box_include.")
-    }
-    con$boundary_R <- .validate_boundary_R(con$boundary_R)
-  }
-  # ----- Seed RNG for reproducible estimation (random initial values in EM)
-  if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
-  # ----- Estimate models using observed data
-  mdl_h0 <- estimMdl(Y, p, q, k0, Z, con$mdl_h0_control)
-  # ----- Boundary modes work in canonical regime coordinates: transient
-  # regimes first, absorbing regime last (ascending fitted persistence, with
-  # canonicalize_regimes' deterministic tie-break). Deterministic and RNG-free,
-  # so the stream layout below is unchanged; everything downstream (warm
-  # starts, bounds, search, simulation, the returned mdl_h0) uses this
-  # labeling.
-  if (!is.null(con$box_boundary)){
-    mdl_h0 <- canonicalize_regimes(mdl_h0, by = "persistence")
-  }
-  # Resolve the alternative's switching flags before the warm starts are built and
-  # before the alternative is estimated, so the two cannot disagree.
-  con$mdl_h1_control <- .inherit_ms_flags(con$mdl_h1_control, mdl_h0)
-  con$mdl_h1_control <- .inherit_stationarity_margin(con$mdl_h1_control, con$mdl_h0_control, "MMCLRTest", p)
-  con$mdl_h1_control <- .inherit_variance_floor(con$mdl_h1_control, con$mdl_h0_control, k0)
-  if ((con$init_method == "warmstart") && (k1 > 1)){
-    # Warm-start the alternative model from the null fit (regime-duplication
-    # embedding, see warmstart_theta); deterministic, so the RNG stream and the
-    # random starts are unaffected. The same rule is applied per draw when
-    # simulating the null distribution (see LR_samp_dist).
-    # `[[` rather than `$`: the latter partial-matches, so a mistyped control name
-    # would be read as the flag and silently build a warm start for the wrong space.
-    con$mdl_h1_control$init_theta_extra <- warmstart_theta(mdl_h0, k1,
-                                                           msmu = con$mdl_h1_control[["msmu"]],
-                                                           msvar = con$mdl_h1_control[["msvar"]])
-  }
-  mdl_h1 <- estimMdl(Y, p, q, k1, Z, con$mdl_h1_control)
-  # The flags are a proxy; what has to hold is that a warm start has the length the
-  # alternative expects, which catches any future cause of a mismatch.
-  ws_extra <- con$mdl_h1_control$init_theta_extra
-  if (!is.null(ws_extra) && (length(ws_extra) > 0) &&
-      any(vapply(ws_extra, length, 0L) != length(mdl_h1$theta))){
-    warning("the warm starts did not match the alternative model's parameter vector ",
-            "and were discarded.", call. = FALSE)
-  }
-  con$mdl_h0_control <- mdl_h0$control
-  con$mdl_h1_control <- mdl_h1$control
-  # The stationarity margin must be the same on both sides: with different
-  # margins the alternative no longer nests the null's constrained space and
-  # the LR statistic loses its constrained-ML meaning.
-  d0 <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-  d1 <- con[["mdl_h1_control"]][["stationarity_constraint"]]
-  if (!is.null(d0) && !is.null(d1) && !isTRUE(all.equal(as.numeric(d0), as.numeric(d1)))){
-    warning("'stationarity_constraint' differs between mdl_h0_control (", d0, ") and mdl_h1_control (", d1, "); the same margin is required on both sides for the statistic to be a constrained-likelihood ratio.")
-  }
-  # Strip the observed-data warm starts from the stored control: they are specific
-  # to the observed null fit; the simulated side rebuilds them per draw.
-  con$mdl_h1_control$init_theta_extra <- NULL
-  # ----- Optional model convergence checks
-  if (is.null(con$converge_check)==FALSE){
-    if ((con$converge_check=="null") & (mdl_h0$converged==FALSE)){
-      stop("Model under null hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for restricted model.")
-    }
-    if ((con$converge_check=="alt") & (mdl_h1$converged==FALSE)){
-      stop("Model under alternative hypothesis did not converge. Run again to use different initial values and/or increase 'maxit' for unrestricted model.")
-    }
-    if ((con$converge_check=="both") & ((mdl_h0$converged==FALSE) | (mdl_h1$converged==FALSE))){
-      stop("Model did not converge. Run again to use different initial values and/or increase 'maxit' for each models.")
-    }
-  }
+  # ----- Settings: defaults, values given by the user, checks before estimation
+  set <- .mmc_settings(Y, Z, p, k0, k1, control)
+  con <- set$con
+  q <- set$q
+  sc_delta <- set$sc_delta
+  margin_active <- set$margin_active
+  # ----- Fit both models to the observed data and compute the observed statistic.
+  # The statistic is computed once and held fixed during the search (Dufour 2006,
+  # eq. 4.22); only the simulated null distribution varies with the candidate.
+  # The boundary procedures order the regimes of the null fit by persistence.
+  obs <- .lr_observed(Y, p, q, k0, k1, Z, con, "MMCLRTest", canonical = !is.null(con$box_boundary))
+  mdl_h0 <- obs$mdl_h0
+  mdl_h1 <- obs$mdl_h1
+  con <- obs$con
+  LRT_0 <- obs$LRT_0
   theta_0 <- mdl_h0$theta
-  # ----- Compute observed test statistic (LRT_0), held FIXED across the optimizer
-  #       search per Dufour (2006, eq. 4.22). Mirrors LMCLRTest; only the simulated
-  #       null distribution varies with the candidate nuisance parameters.
-  logL0 <- mdl_h0$logLike
-  logL1 <- mdl_h1$logLike
-  if (k0 > 1){
-    # H0 linear floor: the one-regime model is a feasible point of the null space,
-    # so its (closed-form) log-likelihood bounds logL0 from below. Applied
-    # identically per draw when simulating the null (see LR_samp_dist).
-    # The stationarity margin, when set on the null control, carries into the
-    # floor fit: the floor's nesting rationale needs the floor point feasible
-    # in the constrained space, by the same rule on both sides.
-    mdl_lin_con <- list(getSE = FALSE)
-    if (!is.null(con[["mdl_h0_control"]][["stationarity_constraint"]])){
-      mdl_lin_con$stationarity_constraint <- con[["mdl_h0_control"]][["stationarity_constraint"]]
-    }
-    mdl_lin <- estimMdl(Y, p, q, 1, Z, mdl_lin_con)
-    if (is.finite(mdl_lin$logLike) && (mdl_lin$logLike > logL0)) logL0 <- mdl_lin$logLike
-  }
-  LRT_0 <- -2*(logL0-logL1)
-  if ((is.finite(LRT_0)==FALSE) | (any(is.finite(mdl_h0$theta)==FALSE)) | (any(is.finite(mdl_h1$theta)==FALSE))){
-    stop("LRT_0 or model parameters are not finite. Run again to use different initial values")
-  }
-  if (LRT_0 < 0){
-    # LR >= 0 by construction for nested models (the null fit embeds into the
-    # alternative space with equal likelihood); a negative value comes from the
-    # optimization, or from settings under which the null is not nested in the
-    # alternative. Cap at 0, identically to the simulated statistics.
-    if (LRT_0 < -1e-6){
-      warning(sprintf("MMCLRTest: the observed LR statistic was negative (%.3g) and was set to 0. This can come from the optimization (try a higher 'use_diff_init') or from settings under which the null model is not nested in the alternative (for example a larger transition bound or variance floor on the alternative than on the null).", LRT_0))
-    }
-    LRT_0 <- 0
-  }
-  names(LRT_0) <- c("LRT_0")
-  # ----- Define lower & upper bounds for search. "face" mode builds the face
-  # set directly (rough block over R, everything else pinned) and does not go
-  # through MMC_bounds' eps/CI construction; its in-box reference point is the
-  # CLAMPED boundary projection, since theta_hat itself legitimately lies
-  # outside the face (p_hat_AA < 1).
+  # ----- Search box. With box_boundary = "face" the box is the boundary face:
+  # the parameters of the transient regimes vary over the ranges of boundary_R
+  # and every other parameter is held fixed. Otherwise the box is built around
+  # the estimate by MMC_bounds().
   is_face <- isTRUE(con$box_boundary == "face")
   if (is_face){
     fb <- .mmc_face_bounds(mdl_h0, con)
@@ -1774,315 +1020,146 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     pinned_idx  <- integer(0)
     pinned_vals <- numeric(0)
   }
-  # ----- Reduce the search vector for k0 >= 2 to the free entries of P (see the
-  # block above MMC_bounds), minus any pinned coordinates (face mode: the clean
-  # block and the absorbing column are constants and are dropped from the
-  # optimizer's dimensions entirely -- no zero-width bounds reach GenSA). k0 = 1
-  # has no P block; 'reduced_idx' is then every position, so the '_search'
-  # vectors below equal theta_low/theta_upp/theta_0.
-  if (k0 > 1){
-    mmc_rp <- .mmc_derived_P_index(theta_0, mdl_h0$theta_P_ind, k0, fixed_full_idx = pinned_idx)
-    derived_nonNA <- mmc_rp$derived_full_idx[!is.na(mmc_rp$derived_full_idx)]
-    reduced_idx <- setdiff(seq_along(theta_0), c(derived_nonNA, pinned_idx))
-  } else {
-    mmc_rp <- NULL
-    reduced_idx <- seq_along(theta_0)
-  }
-  # The search starts at the fitted theta_0 (in-box by MMC_bounds' pre-flight
-  # checks), except in face mode, where it starts at the clamped projection
-  # (in-box by construction; pso silently drops an out-of-box 'par').
-  # With estim_union = FALSE for some parameter the estimate can lie outside
-  # the box; the search then starts at the nearest admissible point of the box
-  # (the estimate itself stays a candidate through p_seed below).
-  theta_start      <- if (is_face) fb$proj_clamped else theta_0
-  start_moved      <- !is_face && any(theta_0 < theta_low | theta_0 > theta_upp)
-  if (start_moved){
-    theta_start <- .mmc_project_start(theta_0, theta_low, theta_upp, mdl_h0$theta_P_ind, k0)
-    names(theta_start) <- names(theta_0)
-  }
-  theta_0_search   <- theta_start[reduced_idx]
-  theta_low_search <- theta_low[reduced_idx]
-  theta_upp_search <- theta_upp[reduced_idx]
-  if (length(theta_0_search) != length(theta_low_search) ||
-      length(theta_0_search) != length(theta_upp_search)){
-    # Defensive: pso accepts mismatched par/lower/upper lengths silently
-    # (recycling or truncating); GenSA and GA already error loudly on this.
-    stop("MMCLRTest: internal error building the nuisance-parameter search vector -- ",
-         "lengths differ (par ", length(theta_0_search), ", lower ", length(theta_low_search),
-         ", upper ", length(theta_upp_search), ").")
-  }
-  # ----- Search for Max p-value within bounds
-  mdl_h0_null_cont <- con$mdl_h0_control
-  mdl_h1_null_cont <- con$mdl_h1_control
-  if (is.null(con$use_diff_init_sim)==FALSE){
-    # k0 = 1 nulls are linear models fitted in closed form and do not take
-    # 'use_diff_init'; passing it there would warn once per simulated draw.
-    if (k0>1) mdl_h0_null_cont$use_diff_init <- con$use_diff_init_sim
-    mdl_h1_null_cont$use_diff_init <- con$use_diff_init_sim
-  }
-  # Tell LR_samp_dist to warm-start each draw's alternative fit from that draw's
-  # own null fit (identical procedure to the observed-data side).
-  mdl_h1_null_cont$init_method <- con$init_method
-  # Simulated samples have as many observations as the observed one, and
-  # their fits receive the regressor rows of all dates (see .sim_null_model(),
-  # which builds the model copy 'mdl_sim' used for simulation below).
-  Zsim <- Z
+  # ----- The vector the optimizer searches over, and its starting point
+  sv <- .mmc_search_vector(theta_0, theta_low, theta_upp, mdl_h0, k0, is_face, fb, pinned_idx)
+  mmc_rp <- sv$rp
+  reduced_idx <- sv$reduced_idx
+  start_moved <- sv$start_moved
+  theta_0_search <- sv$par
+  theta_low_search <- sv$lower
+  theta_upp_search <- sv$upper
+  # ----- Model controls for the fits of the simulated samples
+  sim_con <- .sim_fit_controls(con, k0)
+  mdl_h0_null_cont <- sim_con$h0
+  mdl_h1_null_cont <- sim_con$h1
+  # ----- Model used for simulation: samples of the same length as the observed
+  # one, with the regressor rows of all dates (see .sim_null_model()).
   exog <- !is.null(Z)
   mdl_sim <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = !is.null(con$box_boundary))
-  # ----- Internal seeds (optimizer trajectory, worker streams, CRN scheme).
-  # Drawn from the mc_seed stream and then re-seeding (draw-then-reseed) so the
-  # pre-drawn innovations below are bit-identical for a given mc_seed. Drawn
-  # seeds -- rather than mc_seed+k arithmetic -- avoid systematic RNG-stream
-  # collisions when consecutive parent seeds are used across replications of an
-  # outer Monte Carlo study. When mc_seed is NULL the seeds are drawn from the
-  # ambient RNG state, so a script-level set.seed() upstream still makes the
-  # whole procedure reproducible; in the sequential legacy configuration
-  # (mc_seed = NULL, crn = FALSE, workers = 0) the draw is DEFERRED until after
-  # the p_seed evaluation so that a script-seeded run reproduces version 0.1.9
-  # bit-for-bit through the pre-drawn innovations and p_seed (only the optimizer
-  # seed differs, which GenSA ignores).
-  need_early_seeds <- (!is.null(con$mc_seed)) || isTRUE(con$crn) || (con$workers > 0)
-  if (need_early_seeds){
-    if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
-    internal_seeds <- sample.int(.Machine$integer.max, 3L)
-  }
-  # ----- Pre-draw innovations for fixed-error MMC (Dufour 2006, Prop. 4.2)
-  N_buffer <- ceiling(con$N * 1.5) + 10
-  Teps <- mdl_h0$n + mdl_h0$p + con$burnin   # T + burnin
-  q_dim <- mdl_h0$q
-  # Set RNG seed for reproducibility (consumed by rnorm/runif below)
-  if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
-  # Pre-draw Gaussian innovations: list of N_buffer matrices, each (T+burnin) x q
-  predrawn_eps <- lapply(seq_len(N_buffer), function(i) matrix(rnorm(Teps * q_dim), Teps, q_dim))
-  # Pre-draw state transition uniforms (only needed if null has multiple regimes)
-  predrawn_state_rand <- NULL
-  if (k0 > 1) {
-    predrawn_state_rand <- matrix(runif(Teps * N_buffer), Teps, N_buffer)
-  }
-  # ----- Cap workers at N (no benefit to more workers than simulations)
+  # ----- Internal seeds and the innovations drawn once for the whole search
+  pre <- .mmc_predraw(con, mdl_h0, k0)
+  need_early_seeds <- pre$need_early_seeds
+  internal_seeds <- pre$internal_seeds
+  predrawn_eps <- pre$eps
+  predrawn_state_rand <- pre$state_rand
+  # ----- No more workers than simulated samples
   if (con$workers > 0 && con$workers > con$N) {
     if (!isTRUE(con$silence))
       message("MMCLRTest: capping workers at N = ", con$N,
               " (", con$workers, " requested).")
     con$workers <- con$N
   }
-  # ----- Create and cache parallel cluster for MMC (reused across optimizer
-  # iterations and, under crn = TRUE, re-seeded identically at each objective
-  # evaluation). Created before the p_seed evaluation below so that p_seed uses
-  # the same worker configuration as the optimizer's evaluations.
+  # ----- Workers: one cluster for the whole search, started before the p-value
+  # at the starting point so that this evaluation and those of the optimizer use
+  # the same workers. With crn = TRUE the worker streams are set again at every
+  # evaluation; the streams set here matter only with crn = FALSE.
   if (con$workers > 0) {
     .MSTest_cluster_env$cl <- parallel::makePSOCKcluster(con$workers)
     parallel::clusterEvalQ(.MSTest_cluster_env$cl, library(MSTest))
-    # Initial worker RNG streams (L'Ecuyer-CMRG). With crn = TRUE these are
-    # re-seeded at every objective evaluation; this initialization governs the
-    # draws only when crn = FALSE (legacy behavior: streams evolve across
-    # evaluations since LR_samp_dist_par skips the reset when predrawn).
     parallel::clusterSetRNGStream(.MSTest_cluster_env$cl, iseed = internal_seeds[2L])
     on.exit({
       parallel::stopCluster(.MSTest_cluster_env$cl)
       .MSTest_cluster_env$cl <- NULL
     }, add = TRUE)
   }
-  # ----- CRN (common random numbers) objective wrapper: replays an identical
-  # estimation-RNG stream (master and, when parallel, worker streams) at every
-  # candidate theta evaluation so that -- together with the pre-drawn
-  # innovations -- the MC p-value is a deterministic function of theta during
-  # the nuisance-parameter search (Dufour 2006, Prop. 4.2, with the EM
-  # starting-value randomness folded into the fixed disturbance vector u). The
-  # master RNG state is saved and restored around each evaluation (via on.exit,
-  # so errors cannot corrupt it), leaving the optimizer's own search randomness
-  # undisturbed.
+  # ----- Common random numbers (crn = TRUE): the same random starting values
+  # of the fits at every candidate (see .mmc_crn_wrap()).
   crn_seed <- if (isTRUE(con$crn)) internal_seeds[3L] else NA_integer_
-  crn_wrap <- function(objfn){
-    if (!isTRUE(con$crn)) return(objfn)
-    function(...){
-      if (!exists(".Random.seed", envir = globalenv(), inherits = FALSE)) stats::runif(1)
-      old_seed <- get(".Random.seed", envir = globalenv())
-      on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
-      set.seed(crn_seed)
-      cl <- .MSTest_cluster_env$cl   # looked up at call time (may be NULL)
-      if (!is.null(cl)) parallel::clusterSetRNGStream(cl, iseed = crn_seed)
-      objfn(...)
-    }
-  }
-  obj_min <- crn_wrap(MMCLRpval_fun_min)   # pso / GenSA (minimize the negative p-value)
-  obj_max <- crn_wrap(MMCLRpval_fun)       # GA (maximize the p-value) and p_seed below
-  # ----- The optimizer sees the reduced search vector, so its objective must
-  # reassemble to full theta before calling the underlying (already CRN-wrapped)
-  # objective; an infeasible derived entry is penalized without that call, so it
-  # costs no random draws (see .mmc_reduced_wrap above). k0 = 1 has no P block,
-  # so the objective is used unwrapped.
-  # ----- Search bookkeeping environment: the candidate recorder (exact
-  # evaluation counts and evaluated ranges for the harvest fields) and the
-  # positive-definiteness exclusion counter both write here. Pure bookkeeping
-  # -- no RNG, no numeric change.
+  obj_min <- .mmc_crn_wrap(MMCLRpval_fun_min, con$crn, crn_seed)   # pso / GenSA (minimize the negative p-value)
+  obj_max <- .mmc_crn_wrap(MMCLRpval_fun, con$crn, crn_seed)       # GA (maximize the p-value), and the starting point
+  # ----- Objective function seen by the optimizer: the p-value function with
+  # checks added around it. At each candidate, in this order: the candidate is
+  # recorded; with several regimes the full parameter vector is rebuilt from the
+  # search vector; a candidate outside the stationarity margin is rejected
+  # (box_match_constraints); a candidate covariance matrix that is not positive
+  # definite is rejected (several series, and only when box_boundary or
+  # box_include shapes the box); then the p-value is simulated. A rejected
+  # candidate gets the penalty lambda and uses no random numbers. mmc_rec holds
+  # the record and the counts of rejections.
   mmc_rec <- new.env(parent = emptyenv())
   mmc_rec$n <- 0L; mmc_rec$X <- list(); mmc_rec$v <- numeric(0); mmc_rec$pd_hits <- 0L; mmc_rec$margin_hits <- 0L
-  # ----- Positive-definiteness gate for multivariate covariance candidates:
-  # a per-coordinate box (the boundary stretch, or a box_include hull on vech
-  # coordinates) cannot express positive definiteness, so the searched set is
-  # box-intersect-admissible-space, enforced by the wrapper. Enabled only when
-  # one of those box-shaping controls is in use: the plain search keeps its
-  # long-standing behavior (an inadmissible candidate fails in simulation and
-  # is penalized there).
   mmc_rec$pd_active <- q > 1 && (!is.null(con$box_boundary) || !is.null(con$box_include))
-  obj_min_full <- obj_min
-  obj_max_full <- obj_max
-  if (mmc_rec$pd_active){
-    sig_pos <- which(as.numeric(mdl_h0$theta_sig_ind) == 1)
-    Nsig <- q * (q + 1) / 2
-    psd_blocks <- split(sig_pos, rep(seq_len(length(sig_pos) / Nsig), each = Nsig))
-    obj_min_full <- .mmc_admissible_wrap(obj_min, psd_blocks, q, con$lambda, mmc_rec)
-    obj_max_full <- .mmc_admissible_wrap(obj_max, psd_blocks, q, -(con$lambda), mmc_rec)
-  }
   mmc_rec$margin_active <- margin_active
-  if (margin_active){
-    phi_pos <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
-    obj_min_full <- .mmc_margin_wrap(obj_min_full, phi_pos, 1 - sc_delta, con$lambda, mmc_rec)
-    obj_max_full <- .mmc_margin_wrap(obj_max_full, phi_pos, 1 - sc_delta, -(con$lambda), mmc_rec)
+  search_objective <- function(objfn, penalty){
+    if (mmc_rec$pd_active){
+      sig_pos <- which(as.numeric(mdl_h0$theta_sig_ind) == 1)
+      Nsig <- q * (q + 1) / 2
+      psd_blocks <- split(sig_pos, rep(seq_len(length(sig_pos) / Nsig), each = Nsig))
+      objfn <- .mmc_admissible_wrap(objfn, psd_blocks, q, penalty, mmc_rec)
+    }
+    if (margin_active){
+      phi_pos <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
+      objfn <- .mmc_margin_wrap(objfn, phi_pos, 1 - sc_delta, penalty, mmc_rec)
+    }
+    if (k0 > 1){
+      objfn <- .mmc_reduced_wrap(objfn, reduced_idx, mmc_rp$derived_full_idx,
+                                 mmc_rp$pos_mat, length(theta_0), theta_low, theta_upp,
+                                 con$P_low, con$P_upp, penalty_value = penalty,
+                                 pinned_idx = pinned_idx, pinned_vals = pinned_vals)
+    }
+    .mmc_record_wrap(objfn, mmc_rec)
   }
-  if (k0 > 1){
-    obj_min_search <- .mmc_reduced_wrap(obj_min_full, reduced_idx, mmc_rp$derived_full_idx,
-                                        mmc_rp$pos_mat, length(theta_0), theta_low, theta_upp,
-                                        con$P_low, con$P_upp, penalty_value = con$lambda,
-                                        pinned_idx = pinned_idx, pinned_vals = pinned_vals)
-    obj_max_search <- .mmc_reduced_wrap(obj_max_full, reduced_idx, mmc_rp$derived_full_idx,
-                                        mmc_rp$pos_mat, length(theta_0), theta_low, theta_upp,
-                                        con$P_low, con$P_upp, penalty_value = -(con$lambda),
-                                        pinned_idx = pinned_idx, pinned_vals = pinned_vals)
-  } else {
-    obj_min_search <- obj_min_full
-    obj_max_search <- obj_max_full
-  }
-  # ----- Candidate recorder for the harvest fields: runs unconditionally for
-  # every optimizer, recording each evaluated candidate into mmc_rec above.
-  obj_min_search <- .mmc_record_wrap(obj_min_search, mmc_rec)
-  obj_max_search <- .mmc_record_wrap(obj_max_search, mmc_rec)
-  # ----- Verify the seed theta_0 (= the LMC point) yields a computable null distribution.
-  #       theta_0 is exempt from the degenerate-candidate penalty inside MMCLRpval_fun, so if its
-  #       null is fully degenerate (all draws fail even after the buffer + retry safety) the p-value
-  #       is non-finite and would crash/garble the optimizer. Stop here instead. Under crn = TRUE
-  #       this evaluation uses the optimizer's own worker configuration and CRN stream, so it is
-  #       bit-identical to the optimizer's evaluation at theta_0: the guard is exact and the
-  #       reported MMC p-value satisfies pval >= pval_0 by construction. Done BEFORE the optimizer
-  #       seed is set below so it does not disturb the reproducible search trajectory.
-  p_seed_workers <- if (isTRUE(con$crn)) con$workers else 0L
-  # In face mode the reference evaluation is at the UNCLAMPED boundary
-  # projection (theta_hat with the absorbing column at exactly (1, 0s)): an
-  # evaluation needs no box membership, and this point is the same one
-  # aBfixLMCTest evaluates its second component at (the two p-values differ
-  # through their estimation-stream positions, but the point never silently
-  # moves to the clamped one). Bypasses the reduced/recorded wrappers by
-  # design (it is not a search evaluation).
-  p_seed_point <- if (is_face) fb$proj_unclamped else theta_0
-  p_seed <- obj_max(p_seed_point, mdl_sim, k1, LRT_0, con$N, con$burnin, p_seed_workers, con$lambda,
-                    con$stationary_constraint, mdl_h1$control$thtol, Zsim, exog,
+  obj_min_search <- search_objective(obj_min, con$lambda)       # pso and GenSA minimize: penalty +lambda
+  obj_max_search <- search_objective(obj_max, -(con$lambda))    # GA maximizes: penalty -lambda
+  # ----- P-value at the reference point, before the search (p_ref). The
+  # reference point is the estimate, and p_ref is then the Local Monte Carlo
+  # p-value (pval_0). It must exist: the estimate is never penalized inside the
+  # p-value function, so a null distribution that cannot be simulated there
+  # would give the optimizer a non-finite value. With crn = TRUE the evaluation
+  # uses the same random numbers and workers as the search, so the reported
+  # p-value is never below it. It is computed before the optimizer's seed is set.
+  ref_workers <- if (isTRUE(con$crn)) con$workers else 0L
+  # With box_boundary = "face" the reference point is the estimate with the
+  # absorbing column set exactly to the boundary (the point aBfixLMCTest() also
+  # uses); it need not lie in the box, and it is not counted as a search
+  # evaluation.
+  ref_point <- if (is_face) fb$proj_unclamped else theta_0
+  p_ref <- obj_max(ref_point, mdl_sim, k1, LRT_0, con$N, con$burnin, ref_workers, con$lambda,
+                    con$stationary_constraint, mdl_h1$control$thtol, Z, exog,
                     mdl_h0_null_cont, mdl_h1_null_cont, predrawn_eps, predrawn_state_rand)
-  if (is_face && is.finite(p_seed) && p_seed < 0){
-    # The projection is not the exempt seed inside MMCLRpval_fun, so an
-    # unsimulable projection returns the raw penalty (-lambda). A classed
-    # condition lets an outer simulation harness catch this and RECORD the
-    # replication rather than redraw it -- redrawing on this error would
-    # condition the sample on {projection simulable}, a silent selection
-    # effect.
+  if (is_face && is.finite(p_ref) && p_ref < 0){
+    # This point can be penalized. The error has its own class so that a
+    # simulation study can record the replication; drawing a new sample
+    # instead would select on samples for which the point can be simulated.
     stop(errorCondition(
       "MMCLRTest: the evaluation at the boundary face projection was penalized (its null distribution failed even after the re-draw safety, or it violated a constraint), so the face-mode p-value is not defined for this fit. Record this outcome rather than redrawing the sample.",
       class = "MSTest_face_unsimulable"))
   }
-  if (!is.finite(p_seed)) {
+  if (!is.finite(p_ref)) {
     stop("MMCLRTest: the null distribution could not be simulated at the initial parameter values (theta_0); the MMC p-value cannot be computed. Increase 'use_diff_init' or inspect the observed model fit.")
   }
-  # Set optimizer seed for a reproducible search trajectory (PSO/GA internal
-  # randomness; GenSA with a fixed 'par' is deterministic and unaffected). A drawn
-  # seed is used instead of mc_seed+1 to avoid cross-replication stream collisions.
-  # In the sequential legacy configuration (mc_seed = NULL, crn = FALSE,
-  # workers = 0) no seed is set at all, exactly as in version 0.1.9: the
-  # optimizer and estimation randomness continue the ambient (script-seeded)
-  # stream, so script-seeded legacy runs reproduce 0.1.9 bit-for-bit.
+  # ----- Seed of the optimizer's own random numbers (pso, GA; GenSA has none).
+  # Not set when mc_seed is NULL, crn = FALSE and workers = 0: the run then
+  # continues the random numbers of the calling script, as in version 0.1.9.
   if (need_early_seeds) set.seed(internal_seeds[1L])
-  # Tracked separately from mmc_out, whose type differs by branch (a plain list
-  # here and for pso/GenSA, an S4 'ga' object for GA, which does not support $).
+  # is_early_stop is kept apart from mmc_out, whose type depends on the optimizer.
   is_early_stop <- FALSE
-  if (p_seed >= con$threshold_stop){
-    # ----- Early stop: the p-value at the seed evaluation point (theta_0, or the
-    # boundary face projection in face mode) already meets threshold_stop, so the
-    # search cannot change the test decision (pval >= p_seed >= threshold_stop by
-    # construction). Skip the optimizer entirely -- exactly the threshold-stopping
-    # semantics, at the cost of a single (LMC-type) evaluation. Note the reported
-    # pval is then the seed p-value itself (an optimizer run crossing the threshold
-    # could report a weakly larger value; both are valid and imply the same decision).
-    # The reported theta must be the point the p-value belongs to: in face mode
-    # that is the unclamped projection p_seed was evaluated at, not theta_0.
-    theta   <- p_seed_point
-    pval    <- p_seed
-    seed_desc <- if (is_face) "the boundary face projection (pval_proj >= threshold_stop)" else "theta_0 (pval_0 >= threshold_stop)"
+  if (p_ref >= con$threshold_stop){
+    # The p-value at the reference point already reaches threshold_stop, so
+    # the search cannot change the decision and is skipped. The reported
+    # p-value and parameter are those of the reference point.
+    theta   <- ref_point
+    pval    <- p_ref
+    ref_desc <- if (is_face) "the boundary face projection (pval_proj >= threshold_stop)" else "theta_0 (pval_0 >= threshold_stop)"
     mmc_out <- list(early_stop = TRUE,
-                    message = paste0("threshold_stop reached at ", seed_desc, "; nuisance-parameter search skipped."))
+                    message = paste0("threshold_stop reached at ", ref_desc, "; nuisance-parameter search skipped."))
     is_early_stop <- TRUE
     if (!isTRUE(con$silence)) message("MMCLRTest: threshold_stop reached at ", if (is_face) "the boundary face projection" else "theta_0", "; skipping the nuisance-parameter search.")
-  }else if (con$type=="pso"){
-    # Set PSO specific controls
-    con$optim_control$trace.stats <- TRUE
-    con$optim_control$trace <- as.numeric(con$silence==FALSE)
-    con$optim_control$abstol <- -con$threshold_stop
-    con$optim_control$maxf <- con$maxit
-    con$optim_control$REPORT <- 1
-    # begin optimization
-    mmc_out   <- pso::psoptim(par = theta_0_search, fn = obj_min_search, lower = theta_low_search, upper = theta_upp_search,
-                              gr = NULL, control = con$optim_control,
-                              mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
-                              lambda = con$lambda, stationary_constraint = con$stationary_constraint,
-                              thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
-                              mdl_h1_control = mdl_h1_null_cont,
-                              predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
-    theta     <- mmc_out$par
-    pval      <- -mmc_out$value
-  }else if(con$type=="GenSA"){
-    # Set GenSA specific controls
-    con$optim_control$trace.mat <- TRUE
-    con$optim_control$verbose <- con$silence==FALSE
-    con$optim_control$threshold.stop <- -con$threshold_stop
-    con$optim_control$max.call <- con$maxit
-    # begin optimization
-    mmc_out   <- GenSA::GenSA(par = theta_0_search, fn = obj_min_search, lower = theta_low_search, upper = theta_upp_search,
-                              control = con$optim_control,
-                              mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
-                              lambda = con$lambda, stationary_constraint = con$stationary_constraint,
-                              thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
-                              mdl_h1_control = mdl_h1_null_cont,
-                              predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
-    theta     <- mmc_out$par
-    pval      <- -mmc_out$value
-  }else if(con$type=="GA"){
-    # ----- GA controls: popSize defaults to 10 (GA's own default of 50 would make MMC perform
-    #       popSize*maxiter expensive evaluations). Any extra GA control the user supplies via
-    #       'optim_control' (e.g. popSize, pmutation, pcrossover, elitism, run) is passed through;
-    #       keys that clash with the fixed MMC arguments are ignored.
-    ga_ctrl <- con$optim_control
-    if (is.null(ga_ctrl)) ga_ctrl <- list()
-    if (is.null(ga_ctrl$popSize)) ga_ctrl$popSize <- 10
-    ga_fixed <- list(type = "real-valued", fitness = obj_max_search,
-                     mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
-                     lambda = con$lambda, stationary_constraint = con$stationary_constraint,
-                     thtol = mdl_h1$control$thtol, Z = Zsim, exog = exog, mdl_h0_control = mdl_h0_null_cont,
-                     mdl_h1_control = mdl_h1_null_cont,
-                     predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand,
-                     lower = theta_low_search, upper = theta_upp_search,
-                     maxiter = con$maxit, maxFitness = con$threshold_stop,
-                     monitor = (con$silence==FALSE),
-                     suggestions = if (all(theta_0_search >= theta_low_search) && all(theta_0_search <= theta_upp_search)) t(theta_0_search) else NULL)
-    ga_ctrl   <- ga_ctrl[setdiff(names(ga_ctrl), names(ga_fixed))]
-    mmc_out   <- do.call(GA::ga, c(ga_fixed, ga_ctrl))
-    theta     <- as.matrix(mmc_out@solution[1,])
-    pval      <- mmc_out@fitnessValue
   }else{
-    stop("'type' must be one of 'pso', 'GenSA', or 'GA'.")
+    opt <- .mmc_run_optimizer(con, theta_0_search, theta_low_search, theta_upp_search,
+                              obj_min_search, obj_max_search,
+                              mdl_h0 = mdl_sim, k1 = k1, LRT_0 = LRT_0, N = con$N, burnin = con$burnin, workers = con$workers,
+                              lambda = con$lambda, stationary_constraint = con$stationary_constraint,
+                              thtol = mdl_h1$control$thtol, Z = Z, exog = exog, mdl_h0_control = mdl_h0_null_cont,
+                              mdl_h1_control = mdl_h1_null_cont,
+                              predrawn_eps = predrawn_eps, predrawn_state_rand = predrawn_state_rand)
+    theta   <- opt$theta
+    pval    <- opt$pval
+    mmc_out <- opt$out
+    con["optim_control"] <- list(opt$optim_control)   # keeps the entry when it is NULL
   }
-  # ----- Map the optimizer's answer back to full theta coordinates. The
-  # optimizer itself (mmc_out$par / @solution) still reports in the reduced
-  # search space for k0 >= 2; iteration-level diagnostics inside mmc_out (e.g.
-  # pso's trace.stats$x, GenSA's trace.mat) are not remapped and remain in
-  # reduced coordinates, documented in the return value below.
+  # ----- Back to the full parameter vector. Traces kept inside mmc_out by the
+  # optimizer stay in search coordinates.
   if (k0 > 1 && !is_early_stop){
     theta <- .mmc_reassemble_theta(theta, reduced_idx, mmc_rp$derived_full_idx, mmc_rp$pos_mat, length(theta_0),
                                    pinned_idx, pinned_vals)
@@ -2091,31 +1168,19 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   } else {
     theta <- as.numeric(theta)
   }
-  # ----- get test output using optimization output params
-  # The search's starting point is always inside the box (theta_0 by
-  # MMC_bounds' pre-flight checks; in face mode the clamped projection by the
-  # face builder's own assertion), so the search always evaluates at least
-  # that point (pso and GenSA both evaluate their 'par' starting value; GA is
-  # seeded there when in-box, which it now always is). Under CRN the reported
-  # pval is therefore never below p_seed by construction (in face mode p_seed
-  # is the unclamped projection's evaluation, an extra member of the evaluated
-  # set); enforced explicitly rather than relied on, since an optimizer's
-  # internal bookkeeping is not a contract.
-  # In face mode the evaluated set is the face box plus the unclamped
-  # projection, and the reported theta must be the point the reported p-value
-  # belongs to: when the projection's evaluation strictly beats the search, the
-  # projection is the maximizer (ties go to the search point). The same holds
-  # when the estimate lies outside the box (estim_union = FALSE): the evaluated
-  # set is the box plus the estimate.
-  if ((is_face || start_moved) && !is_early_stop && p_seed > pval){
-    theta <- p_seed_point
+  # ----- Reported p-value and parameter. The maximized p-value is at least
+  # p_ref; this is imposed here and not left to the optimizer. When the
+  # reference point lies outside the box (face mode, or an estimate outside the
+  # box under estim_union = FALSE) and p_ref is strictly larger than the best
+  # p-value of the search, the reference point is the reported parameter.
+  if ((is_face || start_moved) && !is_early_stop && p_ref > pval){
+    theta <- ref_point
   }
-  pval <- max(pval, p_seed)
+  pval <- max(pval, p_ref)
   if (pval < 0){
     stop("MMCLRTest: the nuisance-parameter search evaluated no admissible candidate (every candidate violated the transition-matrix or stationarity constraint, or could not be simulated), so no p-value is defined. Check that the search bounds admit the null model's parameter values.")
   }
-  # The reported p-value must belong to the reported parameter vector: an optimizer
-  # can return a maximizer that was never the point its reported value came from.
+  # The reported p-value must belong to the reported parameter vector.
   if (!all(is.finite(theta))){
     stop("MMCLRTest: the nuisance-parameter search returned a non-finite parameter vector, so the reported p-value would not correspond to it.")
   }
@@ -2129,53 +1194,18 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   theta_h1 <- mdl_h1$theta
   names(theta_h0) <- names(mdl_h0$theta)
   names(theta_h1) <- names(mdl_h1$theta)
-  # theta_h0 maximizes the Monte Carlo p-value (or is the boundary projection).
-  # It is not an estimate, so it is returned as a plain list: the parameter
-  # value and the log-likelihood there, without standard errors or fitted
-  # quantities. The estimate and its standard errors are in mdl_h0.
+  # The maximizing point is not an estimate: it is returned as a plain list with
+  # the parameter value and the log-likelihood there. The estimate and its
+  # standard errors are in mdl_h0.
   mdl_h0_mmc <- list(theta = theta_h0,
                      logLike = as.numeric(logLik(mdledit(mdl_h0, theta_h0, p, q, k0, exog))),
                      note = "Parameter value at which the maximized Monte Carlo p-value is attained (or the boundary projection). It is not an estimate: no standard errors or fitted quantities are reported for it. The null estimate and its standard errors are in 'mdl_h0'.")
-  # ----- Reported test statistic: the FIXED observed LRT_0 computed above from the
-  #       observed-data fits (Dufour 2006), NOT recomputed at the optimized nuisance value.
-  # ----- Search diagnostics (harvest): the realized box, an exact evaluation
-  # count, and the per-coordinate range of evaluated candidates (reduced search
-  # coordinates, named by the searched positions), from the recorder -- exact
-  # for every optimizer and independent of 'silence'.
-  search_names <- names(mdl_h0$theta)[reduced_idx]
-  eval_range <- NULL
-  if (mmc_rec$n > 0){
-    Xm <- do.call(rbind, mmc_rec$X)
-    eval_range <- rbind(min = apply(Xm, 2, min), max = apply(Xm, 2, max))
-    colnames(eval_range) <- search_names
-  }
-  optim_convergence <- if (is_early_stop) NA_integer_
-    else if (con$type == "pso") mmc_out$convergence
-    else if (con$type == "GA") as.integer(mmc_out@iter)
-    else NA_integer_
-  # The optimizer's own reported call count, where one exists, as a
-  # cross-check against the recorder's exact count (GA reports iterations,
-  # not calls, so it has none).
-  optimizer_feval <- if (is_early_stop) 0L
-    else if (con$type == "pso") as.integer(mmc_out$counts[["function"]])
-    else if (con$type == "GenSA") as.integer(mmc_out$counts)
-    else NA_integer_
-  # "early_stop" marks every exit caused by threshold_stop: the search was
-  # skipped (the p-value at the starting point already met the threshold), or it
-  # ran and ended once a candidate met the threshold. In both cases the reported
-  # p-value is a lower bound on the maximized p-value. Whether a search ran is
-  # told by 'feval' (0 when it was skipped); the optimizer is in control$type.
-  threshold_hit <- is_early_stop || isTRUE(pval >= con$threshold_stop)
-  optim_diagnostics <- list(type = if (threshold_hit) "early_stop" else con$type,
-                            convergence = optim_convergence,
-                            feval = mmc_rec$n,
-                            optimizer_feval = optimizer_feval,
-                            pd_penalty_hits = if (isTRUE(mmc_rec$pd_active)) mmc_rec$pd_hits else NA_integer_,
-                            margin_penalty_hits = if (isTRUE(mmc_rec$margin_active)) mmc_rec$margin_hits else NA_integer_,
-                            evaluated_range = eval_range)
+  # ----- What the search did (see .mmc_diagnostics())
+  optim_diagnostics <- .mmc_diagnostics(mmc_rec, mmc_out, con, is_early_stop, pval,
+                                        names(mdl_h0$theta)[reduced_idx])
   names(theta_low) <- names(mdl_h0$theta)
   names(theta_upp) <- names(mdl_h0$theta)
-  # ----- organize test output
+  # ----- Output
   MMCLRTest_output <- list(mdl_h0 = mdl_h0, mdl_h1 = mdl_h1, mdl_h0_mmc = mdl_h0_mmc, mdl_h1_mmc = mdl_h1,
                            LRT_0 = LRT_0, pval = pval,
                            theta_h0 = theta_h0, theta_h1 = theta_h1, control = con,
@@ -2184,14 +1214,12 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
                            optim_diagnostics = optim_diagnostics,
                            sim_n = mdl_sim$n,
                            sim_start = if (is.null(con$box_boundary)) "stationary" else "first")
-  # The reference evaluation is reported under the name that says what it is:
-  # pval_0 is the Local MC p-value at the fitted theta_0, which exists for
-  # every estimate-centered search; the face set does not contain theta_0, so
-  # its reference evaluation -- at the boundary projection -- is pval_proj.
+  # p_ref is reported as pval_0 when the reference point is the estimate and as
+  # pval_proj when it is the boundary projection.
   if (is_face){
-    MMCLRTest_output$pval_proj <- p_seed
+    MMCLRTest_output$pval_proj <- p_ref
   } else {
-    MMCLRTest_output$pval_0 <- p_seed
+    MMCLRTest_output$pval_0 <- p_ref
   }
   if (!is.null(con$box_boundary)){
     MMCLRTest_output$boundary_mode <- con$box_boundary
