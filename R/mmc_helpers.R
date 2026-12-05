@@ -311,32 +311,37 @@
 
 
 # ---------------------------------------------------------------------------- #
-# Column-stochastic parameterization of the MMC transition-matrix search.
+# Search over the transition matrix in MMCLRTest().
 #
-# The optimizer would otherwise perturb the k0^2 entries of P independently, so
-# a candidate satisfies "every column sums to 1" only by a measure-zero
-# coincidence and nearly every candidate fails the colsum gate. Instead, only
-# the free entries of each column (k0-1 of them) are searched; the remaining
-# entry is derived as 1 - sum(free). theta itself, theta_P_ind, SEs, names, and
-# every reported field stay in full k0^2 coordinates -- only the optimizer's
-# search vector is reduced.
+# Each column of the transition matrix P sums to 1. If the optimizer moved the
+# k0^2 entries of P independently, almost no candidate would satisfy this and
+# nearly every candidate would be rejected. So only k0 - 1 entries of each
+# column are searched, and the remaining entry is computed as 1 minus their
+# sum. The parameter vector, its indicators, the standard errors, the names
+# and every reported output keep all k0^2 entries; only the vector given to
+# the optimizer is shorter.
+#
+# In the code, the searched vector is theta_reduced, the computed entry of
+# each column is 'derived' (derived_full_idx), and values held fixed by the
+# caller are 'pinned' (pinned_idx, pinned_vals).
 
-# Choose the entry of each P column to derive (never searched), fixed from
-# theta_0 for the whole search. The largest entry in the column is derived,
-# which maximizes the room the free entries have before it leaves [0,1].
-# 'fixed_full_idx' excludes positions a caller has pinned (the boundary face
-# search pins the absorbing column and the clean block) from being eligible.
-# A column ALL of whose entries are pinned needs no derived entry -- its
-# values come from the pins, and the caller asserts once that they sum to 1
-# -- so it is marked NA and skipped by the reassembly and feasibility steps.
+# For each column of P, the entry that is computed and not searched. It is
+# chosen once, from the estimate, for the whole search: the largest entry of
+# the column, which leaves the searched entries the most room before the
+# computed entry leaves [0, 1]. Positions in 'fixed_full_idx' are held fixed
+# by the caller (the search on the boundary face holds fixed the column of the
+# absorbing regime and the parameters kept at their estimates) and cannot be
+# chosen. A column whose entries are all held fixed needs no computed entry:
+# it is marked NA and skipped when a candidate is rebuilt and checked; the
+# caller checks once that its values sum to 1.
 .mmc_derived_P_index <- function(theta_0, theta_P_ind, k0, fixed_full_idx = integer(0)){
   full_idx <- which(as.numeric(theta_P_ind) == 1)
   if (length(full_idx) != k0*k0){
     stop("MMC_bounds: theta_P_ind does not mark k0^2 entries of theta; cannot reduce the transition-matrix search.")
   }
-  # vec(P) is stored column-major in theta, so filling a k0 x k0 matrix
-  # column-major with these positions recovers exactly which theta index is
-  # column j, row i of P.
+  # vec(P) is stored column by column in theta, so a k0 x k0 matrix filled
+  # column by column with these positions gives, in row i and column j, the
+  # position in theta of that entry of P.
   pos_mat <- matrix(full_idx, k0, k0)
   derived_full_idx <- rep(NA_integer_, k0)
   for (j in seq_len(k0)){
@@ -349,16 +354,12 @@
   list(pos_mat = pos_mat, derived_full_idx = derived_full_idx, full_idx = full_idx)
 }
 
-# Full-length theta from a reduced (free-coordinates-only) vector: write any
-# pinned coordinates first, copy the free entries into place, then set each
-# column's derived entry to 1 - sum(the OTHER entries of that column, pinned
-# included -- the loop sums every non-derived position, so writing pins first
-# is sufficient). A column all of whose non-derived entries are free (the
-# ordinary case) reassembles exactly, to machine precision (verified at 0.0
-# over 200k random draws at k0 in {3,4,5,8} during the spec's stage-0 review).
-# A column with no derived entry (NA: every entry pinned, boundary face mode)
-# is skipped -- its values are the pins, asserted to sum to 1 where they are
-# constructed. Defaults reproduce the pre-pinning behavior exactly.
+# Full parameter vector from the search vector: the values held fixed are
+# written first, the searched entries are copied into place, and the computed
+# entry of each column of P is set to 1 minus the sum of the other entries of
+# that column (fixed ones included). The column then sums to 1 up to rounding.
+# A column without a computed entry (NA: every entry held fixed) is skipped.
+# With the default arguments nothing is held fixed.
 .mmc_reassemble_theta <- function(theta_reduced, reduced_idx, derived_full_idx, pos_mat, npar,
                                   pinned_idx = integer(0), pinned_vals = numeric(0)){
   theta_full <- numeric(npar)
@@ -373,28 +374,25 @@
   theta_full
 }
 
-# Wraps an already-CRN-wrapped MMC objective (obj_min, which returns -pval, or
-# obj_max, which returns pval) so it accepts the REDUCED search vector: reassemble
-# to full theta, and if a derived entry falls outside the admissible region OR
-# its own eps/CI box (the box MMC_bounds already built for that position, so no
-# separate computation is needed), penalize the candidate WITHOUT calling the
-# wrapped objective -- consuming no random numbers, at the ~10-flop cost the
-# spec anticipated, exactly mirroring the colsum-gate rejection this replaces.
-# A naive clamp instead of a penalty would not just move the candidate but break
-# the column-sum identity itself (free entries can sum to more than 1, driving
-# the clamped derived entry negative), which trips the simulators' own hard
-# check and burns simulation draws before being penalized anyway; unreachable in
-# practice under the largest-entry rule, so penalizing costs nothing.
+# Makes an objective that takes the full parameter vector (obj_min, which
+# returns minus the p-value, or obj_max, which returns the p-value) accept the
+# search vector. The full vector is rebuilt; if a computed entry of P falls
+# outside [P_low, P_upp] or outside its interval of the search box, the
+# candidate gets the penalty value (a value of the objective that can never be
+# the maximum, so the candidate is never chosen) and the objective is not
+# called, so no sample is simulated and no random number is used. Moving such
+# an entry back into its interval would not be a remedy: the column would no
+# longer sum to 1, and the simulators would reject the candidate after
+# simulation draws were spent.
 .mmc_reduced_wrap <- function(objfn_full, reduced_idx, derived_full_idx, pos_mat, npar,
                               theta_low, theta_upp, P_low, P_upp, penalty_value,
                               pinned_idx = integer(0), pinned_vals = numeric(0)){
   force(objfn_full); force(reduced_idx); force(derived_full_idx); force(pos_mat)
   force(npar); force(theta_low); force(theta_upp); force(P_low); force(P_upp); force(penalty_value)
   force(pinned_idx); force(pinned_vals)
-  # Columns with no derived entry (NA: fully pinned, boundary face mode) carry
-  # no feasibility check here -- their values are constants asserted to sum to
-  # 1 where they are constructed. Indexing with the NA left in would propagate
-  # NA into the feasibility comparison and crash `if (infeasible)`.
+  # Columns without a computed entry (NA: every entry held fixed) are not
+  # checked here; their values are constants that sum to 1. Leaving the NA in
+  # the index would put NA into the comparison below.
   derived_chk <- derived_full_idx[!is.na(derived_full_idx)]
   function(theta_reduced, ...){
     theta_full <- .mmc_reassemble_theta(theta_reduced, reduced_idx, derived_full_idx, pos_mat, npar,
@@ -407,16 +405,16 @@
   }
 }
 
-# A per-coordinate box cannot express positive definiteness, so for a
-# multivariate model the searched set is the box intersected with the
-# admissible parameter space: a candidate whose assembled regime covariance is
-# not positive definite is excluded from the sup -- penalized like the other
-# inadmissible-candidate gates (correct sign for the objective's direction,
-# never a value that can win the max), before any simulation and consuming no
-# random numbers. This wraps the FULL-coordinate objective, so the reduced-
-# search layer reassembles first and this check sees complete vech segments.
-# The reference evaluations (the fitted theta, the face projection) bypass the
-# search wrappers entirely and are exempt, as they are for the other gates.
+# An interval for each parameter cannot express that a covariance matrix is
+# positive definite. For a model with several series the search set is
+# therefore the box intersected with the admissible parameter space: a
+# candidate whose regime covariance matrix is not positive definite (smallest
+# eigenvalue not above .mmc_psd_tol of the largest, see below) gets the
+# penalty value, before any simulation and without using random numbers. The
+# wrapped objective takes the full parameter vector, so the check sees
+# complete covariance matrices. The p-values at the estimate and at the
+# projection on the boundary face are computed without the search wrappers and
+# are not subject to this check.
 .mmc_admissible_wrap <- function(objfn, psd_blocks, q, penalty_value, count_env){
   force(objfn); force(psd_blocks); force(q); force(penalty_value); force(count_env)
   function(theta_full, ...){
@@ -432,13 +430,16 @@
   }
 }
 
-# With an estimation stationarity margin in force (box_match_constraints), the
-# searched set is the box intersected with {companion spectral radius <= 1 -
-# delta}. At p = 1 the box clamp already enforces it; for p >= 2 that set is
-# not a box, so a candidate outside it is excluded here before any simulation,
-# consuming no random numbers, like the other inadmissible-candidate gates.
-# Wraps the FULL-coordinate objective; the reference evaluation at the fitted
-# theta bypasses it (a constrained fit satisfies the margin by construction).
+# When the search is limited to the stationarity margin of the null fit
+# (box_match_constraints = TRUE), the search set is the box intersected with
+# the set where the spectral radius of the companion matrix is at most 1 -
+# delta, where delta is the stationarity margin of the null fit
+# (stationarity_constraint). With one lag the limits of the box already impose
+# it; with two or more lags that set is not a box, so a candidate outside it
+# gets the penalty value here, before any simulation and without using random
+# numbers. The wrapped objective takes the full parameter vector. The p-value
+# at the estimate is computed without this wrapper (a fit under the margin
+# satisfies it).
 .mmc_margin_wrap <- function(objfn, phi_idx, radius_bound, penalty_value, count_env){
   force(objfn); force(phi_idx); force(radius_bound); force(penalty_value); force(count_env)
   function(theta_full, ...){
@@ -451,13 +452,12 @@
   }
 }
 
-# Records every candidate the optimizer evaluates (reduced coordinates) and its
-# objective value into 'rec_env' before delegating. A pure bookkeeping closure:
-# consumes no random numbers and changes no numeric result, so it runs
-# unconditionally and the harvest fields (feval, evaluated_range) are exact for
-# every optimizer -- pso's own trace stores candidates only when trace > 0
-# (i.e. never under silence = TRUE, exactly the batch configuration), and
-# GenSA/GA never store them at all.
+# Stores every candidate the optimizer evaluates (search vector) and its
+# objective value in 'rec_env', then calls the objective. It uses no random
+# numbers and changes no result, so it is always on, and the counts and ranges
+# reported in optim_diagnostics are exact for every optimizer: pso stores
+# candidates only when trace > 0 (never with silence = TRUE), and GenSA and GA
+# do not store them.
 .mmc_record_wrap <- function(objfn, rec_env){
   force(objfn); force(rec_env)
   function(theta_reduced, ...){
@@ -471,17 +471,14 @@
 }
 # ---------------------------------------------------------------------------- #
 
-# 'eps' may be a scalar (recycled to every coordinate) or a vector of
-# length(theta_0), so the search half-width can differ per parameter. A length
-# that merely divides length(theta_0) evenly would recycle silently with no
-# warning, so only exactly 1 or length(theta_0) is accepted. eps = 0 is valid
-# (typically relying entirely on CI_union to widen the box) but GenSA specifically
-# treats a genuinely zero-width bound as invalid ("Lower and upper bounds are not
-# consistent"), unlike pso/GA, which handle it fine; when the chosen optimizer is
-# GenSA and CI_union (or a phi_low/P_low-type clamp) hasn't already widened a
-# zero entry by the time the final box is built, that entry is nudged to 1e-8,
-# which GenSA accepts. Returns the (possibly nudged) eps, so callers must use
-# the return value, not the original input.
+# 'eps' is one number (used for every parameter) or a vector with one entry
+# per parameter. A length that divides length(theta_0) would be recycled by R
+# without a warning, so only length 1 or length(theta_0) is accepted. eps = 0
+# is valid (the interval around the estimate is then only as wide as CI_union
+# and the other box settings make it; with CI_union = FALSE it has zero
+# width), but GenSA does not accept an interval of zero width ("Lower and
+# upper bounds are not consistent"), while pso and GA do. For GenSA a zero
+# entry is therefore replaced by 1e-8. The value returned is the one to use.
 .validate_mmc_eps <- function(eps, n_theta, fn_name = "MMC_bounds", method = NULL){
   if (!is.numeric(eps) || !(length(eps) %in% c(1L, n_theta))){
     stop(fn_name, ": 'eps' must have length 1 or length(theta_0) = ", n_theta,
@@ -503,13 +500,12 @@
   eps
 }
 
-# A box-shaping control (phi_low/phi_upp/P_low/P_upp/variance_constraint) that is
-# non-finite -- an NA typo, most plausibly -- would otherwise flow silently into
-# theta_low/theta_upp and only surface later as an opaque `if (NA)` crash in the
-# box-shape checks below, far from the actual mistake. allow_null = FALSE is for
-# controls that always carry a real default (e.g. variance_constraint = 0.01) and
-# are unconditionally used, so NULL itself is also a mistake, not a "skip" signal.
-# With 'n' given (phi_low, phi_upp), the length must be 1 or n.
+# A limit of the search box (phi_low, phi_upp, P_low, P_upp, variance_low)
+# that is not finite, for example an NA typed by mistake, would enter the
+# limits unnoticed and stop a later comparison with R's message about a
+# missing value. It is reported here by name. allow_null = FALSE is for a
+# setting that always has a value (the variance limit), where NULL is also a
+# mistake. With 'n' given (phi_low, phi_upp), the length must be 1 or n.
 .validate_box_control <- function(x, nm, fn_name, allow_null = TRUE, n = NULL){
   if (is.null(x)){
     if (allow_null) return(x)
@@ -526,19 +522,20 @@
   x
 }
 
-# 'box_include' supplies, per parameter, a value or a range the search box
-# must contain (NA = leave that coordinate alone): a vector with one value per
-# parameter, or a 2-row matrix (lower end, upper end) with one column per
-# parameter. The length (number of columns) must be exactly length(theta_0) --
-# no recycling of any kind, since a stretch aimed at the wrong coordinate is
-# the failure mode -- and every non-NA entry finite. Returns the lower and
-# upper ends as two vectors (equal for a single value).
+# 'box_include' gives, per parameter, a value or a range the search box must
+# contain (NA: nothing requested for that parameter): a vector with one value
+# per parameter, or a matrix with 2 rows (lower end, upper end) and one column
+# per parameter. The length (number of columns) must be exactly
+# length(theta_0). Values are never recycled, because a value applied to the
+# wrong parameter would go unnoticed. Every entry that is not NA must be
+# finite. Returns the lower and upper ends as two vectors (equal for a single
+# value).
 .validate_box_include <- function(x, n_theta, fn_name = "MMC_bounds", nm = NULL){
   if (is.null(x)) return(x)
   who <- function(i) if (is.null(nm)) paste("position", i) else nm[i]
   par_list <- if (is.null(nm)) "" else paste0(": ", paste(nm, collapse = ", "))
-  # rep(NA, n) is logical, and the natural way to write an all-NA vector;
-  # accept it as the numeric all-NA no-op it clearly means.
+  # rep(NA, n) is logical and is the natural way to write a vector of NAs; it
+  # is accepted and means that nothing is requested.
   if (is.logical(x) && all(is.na(x))) storage.mode(x) <- "numeric"
   if (!is.numeric(x)){
     stop(fn_name, ": 'box_include' must be a numeric vector (received ",
@@ -593,8 +590,9 @@
 # only for parameters with estim_union = FALSE): each coordinate is moved to the
 # nearest point of its interval. A transition column with an entry outside its
 # interval is replaced by the point of {entries within their intervals, sum 1}
-# closest to the estimated column (Euclidean projection: clamp(y - lambda) with
-# lambda solving the sum condition), so that the start is a transition matrix.
+# closest to the estimated column (Euclidean projection: each entry of
+# y - lambda moved into its interval, with lambda chosen so that the entries sum
+# to 1), so that the start is a transition matrix.
 .mmc_project_start <- function(theta_0, theta_low, theta_upp, P_ind, k){
   th <- pmin(pmax(as.numeric(theta_0), theta_low), theta_upp)
   if (isTRUE(k > 1)){
@@ -618,9 +616,12 @@
   th
 }
 
-# The moment-anchored ranges R for the boundary search's rough block. Kept
-# overridable but never auto-narrowed: the size bound of the boundary theory is
-# alpha + Pr[theta_r0 outside R], so a too-narrow R errs anti-conservative.
+# The ranges 'boundary_R' for the parameters of the transient regimes in the
+# boundary search, which are set from moments of the data. The user can change
+# them; they are never narrowed automatically: the size of the boundary test
+# is bounded by the level plus the probability that the true parameters of the
+# transient regimes lie outside these ranges, so ranges that are too narrow
+# can make the test reject too often.
 .validate_boundary_R <- function(bR, fn_name = "MMCLRTest"){
   def <- list(mu_mult = 5, sigma_mult = 4, p_range = c(0.05, 0.95))
   if (is.null(bR)) bR <- list()
@@ -638,17 +639,21 @@
   bR
 }
 
-# Index sets for the boundary search's blocks, on a CANONICALIZED fit
-# (canonicalize_regimes: transient regime first, absorbing regime last).
-# The rough block is what only the transient era identifies: the SWITCHING
-# parameters' transient entries plus the transient column of P. Parameters the
-# whole sample identifies -- a non-switching common mean/variance, the AR
-# coefficients, the exogenous-regressor coefficients (betaZ never switches),
-# and the absorbing regime's own parameters -- are clean. For a multivariate
-# fit the switching blocks are per-regime vech(Sigma) segments; the transient
-# segment's internal structure (which entries are variances, and which series
-# pair each covariance couples) is returned so the moment-anchored ranges can
-# be built per coordinate.
+# Positions in theta of the groups of parameters used by the boundary search.
+# The fit must have its regimes ordered by canonicalize_regimes(): transient
+# regimes first, absorbing regime last. Two groups are distinguished, under
+# these names in the code. 'rough': the parameters that only the observations
+# before absorption identify, namely the entries of the switching parameters
+# that belong to the transient regimes, and the columns of P of the transient
+# regimes. 'clean': the parameters that the whole sample identifies, namely a
+# mean or variance common to all regimes, the autoregressive coefficients, the
+# coefficients of the regressors (which do not switch) and the mean and
+# variance of the absorbing regime itself. The column of P of the absorbing
+# regime belongs to neither group; it is returned separately (abs_diag_idx,
+# abs_off_idx). With several series each regime has its own segment
+# vech(Sigma) in theta; for the segments of the transient regimes the function
+# also returns which entries are variances and which two series each
+# covariance refers to, so that a range can be set for every entry.
 .mmc_boundary_blocks <- function(mdl_h0){
   k0 <- mdl_h0$k
   q  <- mdl_h0$q
@@ -677,12 +682,15 @@
     clean_idx <- c(clean_idx, which(as.numeric(mdl_h0$theta_x_ind) == 1))
   }
   # vech(Sigma) stacks the lower triangle column by column (covar_vech), so
-  # the r-th entry of a regime's segment couples the series pair vech_pairs[r, ].
-  # theta_var_ind marks the variance (diagonal) entries within each segment.
-  # For every rough off-diagonal entry, the theta POSITIONS of the two
-  # variances it couples are resolved within that entry's OWN segment, so the
-  # Cauchy-Schwarz ranges downstream are per-regime by construction, for any
-  # number of transient regimes.
+  # entry r of a regime's segment refers to the pair of series vech_pairs[r,
+  # ]. theta_var_ind marks the variances (diagonal entries) within each
+  # segment.
+  #
+  # For every covariance of a transient regime, the positions in theta of its
+  # two variances are taken from the segment of the same regime, so the limits
+  # +/- sqrt(U_i * U_j) set later (U_i, U_j: the upper limits of the two
+  # variances) are specific to each regime, for any number of transient
+  # regimes.
   vech_pairs <- which(lower.tri(diag(q), diag = TRUE), arr.ind = TRUE)
   vech_pairs <- vech_pairs[order(vech_pairs[, "col"], vech_pairs[, "row"]), , drop = FALSE]
   var_ind <- as.numeric(mdl_h0$theta_var_ind)
@@ -707,22 +715,19 @@
        pos_mat = pos_mat)
 }
 
-# The moment anchors themselves, from the observed estimation sample, per
-# series. The variance lower end is the variance floor of the estimation
-# (already the admissible lower bound of the estimation itself; for q > 1 under
-# the "relative" rule, c times each series' variance in the one-regime fit); when
-# the floor is disabled it is stored as 0, and the fallback is the same
-# variance_constraint * theta_0 lower bound the ordinary box enforces (per
-# coordinate, computed by the caller, so this returns NA there and the caller
-# substitutes). Covariance off-diagonal ranges are NOT built here: they are
-# +/- sqrt(U_i * U_j) with U_i the REALIZED diagonal upper ends, so they are
-# derived by the caller after the diagonal ranges are final -- under a common
-# multiplier that equals sigma_mult * s_i * s_j, but it stays the correct
-# Cauchy-Schwarz object when the realized uppers differ per coordinate. Any
-# positive semi-definite matrix whose diagonals lie within their ranges then
-# has its off-diagonals within these automatically, so the maintained
-# containment assumption for the covariance block reduces to the diagonal
-# statement.
+# The ranges themselves, computed per series from the observed sample: the
+# mean of a transient regime within mu_mult standard deviations of the sample
+# mean, its variance up to sigma_mult times the sample variance, its
+# transition probabilities within p_range. The lower end of a variance range
+# is the variance floor of the estimation. When the estimation has no floor,
+# NA is returned for it and the caller uses variance_low times the estimate,
+# as for the ordinary box. Ranges for covariances are not set here: they are
+# +/- sqrt(U_i * U_j), with U_i and U_j the upper limits of the two variances
+# in the final box, and the callers (.mmc_face_bounds, .box_stretch_boundary)
+# set them once those limits are known. Every positive semi-definite matrix
+# whose variances are within their ranges then has its covariances within
+# theirs, so the assumption that the true parameters lie in the ranges only
+# has to be stated for the variances.
 .mmc_R_ranges <- function(mdl_h0, bR, fn_name = "MMC_bounds"){
   ym <- as.matrix(mdl_h0$y)
   ybar <- colMeans(ym)
@@ -752,33 +757,30 @@
        p_low = bR$p_range[1], p_upp = bR$p_range[2])
 }
 
-# Smallest-eigenvalue admissibility tolerance for an assembled covariance
-# candidate: strictly positive and scaled to the matrix, sitting just above the
-# Cholesky feasibility boundary -- anything admitted is simulable, and only
-# nearly-singular candidates at rounding level are excluded. Deliberately NOT
-# the EM eigenvalue floor: the floor is an estimation-space device the true
-# covariance need not satisfy (a matrix with in-range diagonals can have a
-# smallest eigenvalue far below it), and gating on it would silently
-# strengthen the maintained containment assumption beyond the diagonal
-# statement the size bound reports.
+# The value that the smallest eigenvalue of a candidate covariance matrix must
+# exceed for the candidate to be admitted: strictly positive and proportional
+# to the largest eigenvalue, just large enough for a sample to be simulated
+# from the matrix. Only matrices that are singular up to rounding are
+# excluded. The variance floor of the estimation is deliberately not used
+# here: the true covariance matrix need not satisfy it (a matrix with
+# variances inside their ranges can have a much smaller smallest eigenvalue),
+# and using it would exclude parameter values that the stated ranges allow.
 .mmc_psd_tol <- function(lam_max){
   1e-12 * max(lam_max, .Machine$double.xmin)
 }
 
-# Deterministic positive-definiteness repair by off-diagonal shrinkage:
-# Sigma(s) = D + s * O with D the (positive, in-range) diagonal part and O the
-# off-diagonal part. The repaired matrix must CLEAR THE SEARCH GATE'S OWN
-# admissibility criterion (.mmc_admissible_wrap tests the smallest eigenvalue
-# against .mmc_psd_tol of the largest), with an interior safety margin --
-# landing merely on the positive side of singular would hand the optimizer a
-# seed its first evaluation rejects. lambda_min(Sigma(s)) is concave in s and
-# lambda_max convex (each an extremum over linear functions of s), so the
-# margin criterion g(s) = lambda_min - margin * tol(lambda_max) is concave
-# with g(0) > 0 for any positive diagonal: the admissible s form an interval
-# containing 0, and the largest admissible s is found by bisection. Shrinking
-# toward the diagonal keeps every coordinate inside its own range (the
-# off-diagonal ranges are symmetric about 0 and the diagonals are untouched),
-# which an eigenvalue clip would not.
+# Makes a covariance matrix positive definite by shrinking its covariances:
+# Sigma(s) = D + s * O, with D the diagonal part (positive variances) and O
+# the off-diagonal part. The result must pass the check applied to candidates
+# during the search (.mmc_admissible_wrap: smallest eigenvalue above
+# .mmc_psd_tol of the largest), with a margin, so that the optimizer is not
+# given a starting point that its first evaluation rejects. The smallest
+# eigenvalue of Sigma(s) is concave in s and the largest is convex, so g(s) =
+# lambda_min - margin * tol(lambda_max) is concave with g(0) > 0: the values
+# of s that pass form an interval containing 0, and the largest one is found
+# by bisection. Shrinking towards the diagonal keeps every entry inside its
+# range (the covariance ranges are symmetric about 0 and the variances do not
+# change), which changing the eigenvalues directly would not.
 .psd_repair_shrink <- function(Sig, iter = 60L, margin = 10){
   D <- diag(diag(Sig))
   O <- Sig - D
@@ -796,10 +798,12 @@
   list(Sigma = D + lo * O, s = lo)
 }
 
-# The boundary projection of a (canonicalized) fitted theta: the absorbing
-# diagonal set to exactly 1 and its column's off-diagonals to exactly 0,
-# everything else at its estimate. Shared by the face-mode search reference
-# point and aBfixLMCTest's second component so the two can never drift apart.
+# Projection of the estimate (regimes in canonical order) on the boundary
+# face: the probability of staying in the absorbing regime is set to exactly 1
+# and the other entries of its column to exactly 0; every other parameter
+# keeps its estimate. Used both for the reference point of the search on the
+# boundary face and for the second p-value of aBfixLMCTest(), so that the two
+# are the same point.
 .theta_boundary_projection <- function(theta_0, blocks){
   th <- as.numeric(theta_0)
   th[blocks$abs_diag_idx] <- 1
@@ -808,28 +812,30 @@
   th
 }
 
-# Face-mode box: the face set alone -- rough block over R, clean block pinned
-# at its estimates, absorbing column pinned at (1, 0s). Does NOT go through
-# MMC_bounds' eps/CI construction (none of it applies here); runs the same
-# finiteness and inverted-box checks. The estimate lies outside the face, so
+# Search box for box_boundary = "face": the boundary face only. The parameters
+# of the transient regimes vary over the ranges R; the parameters that the
+# whole sample identifies are held at their estimates; the column of the
+# absorbing regime is held at probability 1 of staying and 0 elsewhere. The
+# interval around the estimate (eps, CI_union) plays no role here. The limits
+# are checked to be finite and ordered. The estimate lies outside the face, so
 # the point that must be inside the box is the projection of the estimate on
 # the face, moved into the ranges where it falls outside them (the starting
-# point of the search).
-# 'blocks' (.mmc_boundary_blocks) and 'R' (.mmc_R_ranges) are computed by the
-# caller.
+# point of the search). 'blocks' (.mmc_boundary_blocks) and 'R'
+# (.mmc_R_ranges) are computed by the caller.
 .mmc_face_bounds <- function(mdl_h0, con, blocks, R){
   theta_0 <- mdl_h0$theta
   theta_low <- as.numeric(theta_0)
   theta_upp <- as.numeric(theta_0)
   theta_low[blocks$rough_mu] <- R$mu_low
   theta_upp[blocks$rough_mu] <- R$mu_upp
+  # con$variance_constraint is the same setting as variance_low (both names are
+  # kept in the control).
   sig_low <- if (all(is.finite(R$sig_low))) rep_len(R$sig_low, length(blocks$rough_sig_diag))
              else con$variance_constraint * as.numeric(theta_0)[blocks$rough_sig_diag]
   theta_low[blocks$rough_sig_diag] <- sig_low
   theta_upp[blocks$rough_sig_diag] <- R$sig_upp
-  # Covariance off-diagonals: +/- sqrt(U_i * U_j) from the coupled variances'
-  # upper ends, resolved within each entry's own regime segment
-  # (Cauchy-Schwarz; see .mmc_R_ranges).
+  # Covariances: +/- sqrt(U_i * U_j) from the upper limits of their two
+  # variances in the same regime (Cauchy-Schwarz; see .mmc_R_ranges).
   if (length(blocks$rough_sig_off) > 0){
     off_bound <- sqrt(theta_upp[blocks$off_diag_i] * theta_upp[blocks$off_diag_j])
     theta_low[blocks$rough_sig_off] <- -off_bound
@@ -841,22 +847,21 @@
   pinned_vals <- c(as.numeric(theta_0)[blocks$clean_idx], 1, rep(0, length(blocks$abs_off_idx)))
   theta_low[pinned_idx] <- pinned_vals
   theta_upp[pinned_idx] <- pinned_vals
-  # The pinned absorbing column must sum to 1: the reassembly and feasibility
-  # layers rely on it and no longer check it per evaluation, so it is asserted
-  # once here, from the constructed values themselves (protects against any
-  # future edit to the pin construction above).
+  # The column of the absorbing regime, held fixed, must sum to 1: the steps
+  # that rebuild and check candidates rely on it and do not check it at each
+  # evaluation, so it is checked once here, on the values just set.
   abs_col_sum <- sum(theta_low[c(blocks$abs_diag_idx, blocks$abs_off_idx)])
   if (abs(abs_col_sum - 1) > 1e-12){
     stop("MMCLRTest: internal error -- the pinned absorbing column does not sum to 1.")
   }
   proj_unclamped <- .theta_boundary_projection(theta_0, blocks)
   proj_clamped   <- pmin(pmax(proj_unclamped, theta_low), theta_upp)
-  # Coordinate-wise clamping can hand the optimizer a non-positive-definite
-  # transient covariance as its starting point (pso silently drops an
-  # inadmissible seed), so the clamped seed's transient block is repaired
-  # deterministically by off-diagonal shrinkage, which stays inside the box.
-  # The unclamped projection is untouched: it is an EM estimate's boundary
-  # projection, admissible by construction.
+  # Moving each entry into its range separately can give a covariance matrix
+  # of a transient regime that is not positive definite, and pso drops a
+  # starting point that is not admissible. The covariance matrices of the
+  # starting point are therefore repaired by shrinking their covariances,
+  # which keeps them inside the box. The projection itself is not changed: it
+  # comes from an estimate and is admissible.
   seed_repair <- list(repaired = FALSE, shrink = 1)
   q <- mdl_h0$q
   if (q > 1 && length(blocks$rough_sig) > 0){
