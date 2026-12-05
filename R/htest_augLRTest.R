@@ -1,17 +1,19 @@
 # Augmented Monte Carlo LR tests for the unit-root and boundary settings.
 #
-# Each test is an intersection-union composition (Berger 1982): two component
-# p-values, reject only if BOTH are <= alpha, reported as pval = max(p1, p2).
-# The composition is valid at any null point where at least one component is
-# valid; no independence between the components is required, so they share
-# the same pre-drawn simulation innovations and the same estimation-stream
-# randomness ("only the parameter changes").
+# Each test combines two Monte Carlo p-values (an intersection-union test,
+# Berger 1982): the null is rejected only if both are at or below the level,
+# and the reported p-value is the larger of the two. The combined test is
+# valid at any null point where at least one of the two is valid. The two need
+# not be independent, so they use the same simulated innovations and the same
+# random starting values in estimation; only the parameter value at which the
+# samples are simulated differs.
 
 # Map an AR(p) coefficient vector to its unit-root counterpart in augmented
 # Dickey-Fuller coordinates: the long-run coefficient rho = sum(phi) is moved
 # to 1 while the short-run coefficients gamma_j = -sum(phi[(j+1):p]) are held
-# fixed. Linear arithmetic on the fitted vector -- nothing is re-estimated.
-# At p = 1 this is phi -> 1; for every p, sum of the result is exactly 1.
+# fixed. The result is computed from the estimate alone; nothing is estimated
+# again. With p = 1 this sets phi to 1; for every p the result sums to
+# exactly 1.
 .adf_unit_root <- function(phi){
   p <- length(phi)
   if (p == 0) stop("no autoregressive coefficients to fix at the unit root.")
@@ -24,13 +26,13 @@
   phi_new
 }
 
-# Strip the levels-specific search-box controls from a control list before it
-# is reused for the DIFFERENCED component of an augmented test: 'box_include'
-# (and a vector-valued 'eps') have the levels parameter vector's length, and
-# the differenced model's is shorter; 'phi_low'/'phi_upp' and the boundary
-# controls refer to the levels parameterization; and the differenced component
-# is the stationary world by construction, so the stationarity constraint is
-# restored to its default.
+# Settings of the search box that refer to the model in levels are removed
+# from a control list before it is used for the differenced model of an
+# augmented test: 'box_include', 'estim_union' and a vector 'eps' have one
+# entry per parameter of the levels model, and the differenced model has
+# fewer parameters; 'phi_low', 'phi_upp' and the boundary settings refer to
+# the levels parameters. The differenced model is stationary under the null,
+# so the stationarity constraint is set back to its default.
 .aug_diff_control <- function(control){
   cd <- control
   cd$box_include <- NULL
@@ -44,17 +46,19 @@
   cd
 }
 
-# Shared engine for the two "fix" compositions. Replicates LMCLRTest's front
-# end exactly (same control surface, same estimation order, same RNG stream
-# layout), then simulates TWO null distributions from the same pre-drawn
-# innovations: one at the fitted theta (component 1) and one at the supplied
-# fixed theta (component 2), with the estimation-stream state restored in
-# between so the EM starting-value draws are repeated and the two components
-# differ only through the simulation parameter. For "urfix", component 1 is
-# bit-identical to LMCLRTest's p-value when mc_seed is set; for "bfix" it is
-# the LMC of the transient-start family (canonical regime coordinates,
-# burnin 0), which coincides with LMCLRTest only when the fitted labels are
-# already canonical.
+# Common function behind aURfixLMCTest() and aBfixLMCTest(). It reads the
+# settings, fits the models and uses random numbers in the same order as
+# LMCLRTest(). It then simulates two null distributions from the same
+# innovations: one at the estimate (first p-value) and one at the fixed
+# parameter value 'theta_fix' (second p-value). The state of the random number
+# generator is restored between the two, so the random starting values of the
+# estimations are the same and the two differ only through the parameter value
+# at which the samples are simulated. For the unit-root test ("urfix") the
+# first p-value equals that of LMCLRTest() exactly when mc_seed is set. For
+# the boundary test ("bfix") the regimes of the null fit are ordered by
+# persistence, every regime path starts in the first regime and burnin is 0,
+# so the first p-value equals that of LMCLRTest() only when the regimes of the
+# fit are already in that order.
 .aug_fix_lmc <- function(Y, p, k0, k1, Z, control, kind){
   fn_name <- if (kind == "urfix") "aURfixLMCTest" else "aBfixLMCTest"
   con <- list(N = 99,
@@ -96,10 +100,9 @@
       stop(fn_name, ": univariate models only (q = 1). The unit-root fixed point is built by the augmented Dickey-Fuller map on the fitted AR polynomial, which has no single multivariate counterpart (a VAR's unit-root null spans cointegration ranks 0 to q - 1, so a fixed point would impose an unstated rank choice); for a multivariate series use aURdiffLMCTest, whose differencing construction needs no fixed point.")
     }
     if (p < 1) stop(fn_name, ": requires p >= 1 (no autoregressive coefficient to fix at the unit root).")
-    # boundary_R is a recognized control name (the shared engine reads it on
-    # the boundary branch), so the unknown-names warning above cannot catch
-    # it here; without this, a caller passing it would get no signal that it
-    # has no effect on this test.
+    # 'boundary_R' is a known setting name (it is read for the boundary test),
+    # so the warning about unknown names above does not report it; this warning
+    # tells the user that it has no effect on this test.
     if (!is.null(con$boundary_R)){
       warning(fn_name, ": 'boundary_R' belongs to the boundary family and is not used by this test; it was ignored.", call. = FALSE)
     }
@@ -111,7 +114,7 @@
     con$boundary_R <- .validate_boundary_R(con$boundary_R, fn_name)
   }
   # ----- Fit both models to the observed data and compute the observed statistic,
-  # by the rules of LMCLRTest(). The statistic is shared by both components. The
+  # by the rules of LMCLRTest(). The statistic is the same for both p-values. The
   # boundary test orders the regimes of the null fit by persistence (transient
   # regimes first, absorbing regime last).
   obs <- .lr_observed(Y, p, q, k0, k1, Z, con, fn_name, canonical = (kind == "bfix"))
@@ -119,8 +122,9 @@
   mdl_h1 <- obs$mdl_h1
   con <- obs$con
   LRT_0 <- obs$LRT_0
-  # ----- The fixed second-component parameter: pure arithmetic on the fitted
-  # theta, no RNG consumed, so the stream layout below matches LMCLRTest's.
+  # ----- The fixed parameter value of the second p-value, computed from the
+  # estimate. No random numbers are used, so the order of random numbers below
+  # is that of LMCLRTest().
   theta_fix <- as.numeric(mdl_h0$theta)
   if (kind == "urfix"){
     phi_pos <- which(as.numeric(mdl_h0$theta_phi_ind) == 1)
@@ -129,11 +133,11 @@
     theta_fix <- .theta_boundary_projection(mdl_h0$theta, .mmc_boundary_blocks(mdl_h0))
   }
   names(theta_fix) <- names(mdl_h0$theta)
-  # ----- Simulation controls (mirrors LMCLRTest).
+  # ----- Settings of the simulation, as in LMCLRTest().
   # Simulated samples have as many observations as the observed one, and their
   # fits receive the regressor rows of all dates (see .sim_null_model()). The
   # boundary test starts every regime path in the first regime, the least
-  # persistent one after the relabeling above.
+  # persistent one after the ordering above.
   mdl_sim_0 <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = (kind != "urfix"))
   sim_con <- .sim_fit_controls(con, k0)
   mdl_h0_null_cont <- sim_con$h0
@@ -142,19 +146,20 @@
     message(fn_name, ": capping workers at N = ", con$N, " (", con$workers, " requested).")
     con$workers <- con$N
   }
-  # ----- Worker seed: when mc_seed is set, both components pass seed = mc_seed
-  # to the parallel path, exactly as LMCLRTest does (which both preserves
-  # bit-identity of component 1 and re-seeds the worker streams identically
-  # for component 2 -- the replay in parallel). Only when mc_seed is NULL with
-  # workers > 0 is a seed drawn (from the ambient stream, BEFORE the predraw):
-  # there LMCLRTest passes seed = NULL, but with pre-drawn innovations the
-  # parallel path skips the worker RNG reset entirely, so without a real seed
-  # component 2's worker streams would not replay component 1's.
+  # ----- Seed of the workers. With mc_seed set, both simulations pass
+  # seed = mc_seed to the parallel path, as LMCLRTest() does: the first p-value
+  # then equals that of LMCLRTest(), and the workers generate the same random
+  # numbers in the second simulation as in the first. With mc_seed NULL and
+  # workers > 0 a seed is drawn here, before the innovations: LMCLRTest() passes
+  # seed = NULL in that case, but with innovations drawn in advance the parallel
+  # path does not reset the workers' generators, and without a seed the workers
+  # would not repeat in the second simulation the random numbers of the first.
   wseed <- con$mc_seed
   if (is.null(con$mc_seed) && con$workers > 0){
     wseed <- sample.int(.Machine$integer.max, 1L)
   }
-  # ----- Pre-draw innovations (always -- both components must share them).
+  # ----- Innovations drawn in advance (always: both simulations use the same
+  # ones).
   if (!is.null(con$mc_seed)) set.seed(con$mc_seed)
   N_buffer <- ceiling(con$N * 1.5) + 10
   Teps <- mdl_sim_0$n + con$burnin
@@ -163,15 +168,15 @@
   if (k0 > 1){
     predrawn_state_rand <- matrix(runif(Teps * N_buffer), Teps, N_buffer)
   }
-  # ----- Component 1 (the LMC), then the estimation-stream replay, then
-  # component 2 at theta_fix. Each component's p-value is computed IMMEDIATELY
-  # after its own null draws (before any restore), matching LMCLRTest's stream
-  # position for the randomized tie-break inside MCpval -- ties at 0 are
-  # common under the LR >= 0 cap, and MCpval consumes random numbers on every
-  # call. In parallel mode the master stream barely advances during the
-  # parallel simulation, so the two components' tie-break draws coincide;
-  # harmless, since the intersection-union composition needs no independence
-  # between its components.
+  # ----- First simulation (at the estimate), then the generator state is
+  # restored, then the second simulation (at theta_fix). Each p-value is
+  # computed right after its own simulation, before the state is restored:
+  # MCpval() uses a random number to break ties (ties at 0 are common because
+  # negative statistics are set to 0), and computing the first p-value here
+  # keeps it at the position in the random number sequence that it has in
+  # LMCLRTest(). With workers, the generator of the main session hardly moves
+  # during a simulation, so the two tie-breaking draws coincide; this does no
+  # harm, since the two p-values need not be independent.
   S_anchor <- NULL
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)){
     S_anchor <- get(".Random.seed", envir = globalenv())
@@ -200,7 +205,7 @@
     stop(fn_name, ": the null distribution could not be simulated at the fixed (", if (kind == "urfix") "unit-root" else "boundary", ") parameter values; the second component's p-value cannot be computed.")
   }
   pval_fix <- MCpval(LRT_0, LRN_2, "geq")
-  # ----- Composition and output.
+  # ----- Combined p-value and output.
   pval <- max(pval_lmc, pval_fix)
   LRN_1 <- as.matrix(sort(LRN_1))
   LRN_2 <- as.matrix(sort(LRN_2))
@@ -383,10 +388,10 @@ aBfixLMCTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 aURdiffLMCTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   if (!is.matrix(Y)) stop("Observations Y must be a (T x q) matrix.")
   if (p < 1) stop("aURdiffLMCTest: requires p >= 1 (the differenced component uses p - 1 lags).")
-  # The differenced observation y_t - y_{t-1} exists for t = 2..T, so the
-  # differenced component keeps rows 2..T of Z -- in LEVELS. Z is never
-  # differenced: it enters the observation equation additively, outside the
-  # mean adjustment, so differencing y does not difference Z.
+  # The difference y_t - y_{t-1} exists for t = 2..T, so the differenced model
+  # uses rows 2..T of Z, in levels. Z is not differenced: it enters the
+  # equation of the observations additively, outside the mean adjustment, so
+  # differencing y does not difference Z.
   Z_diff <- if (is.null(Z)) NULL else Z[-1, , drop = FALSE]
   lmc_levels <- LMCLRTest(Y, p, k0, k1, Z = Z, control = control)
   lmc_diff   <- LMCLRTest(diff(Y), p - 1L, k0, k1, Z = Z_diff, control = control)
@@ -444,7 +449,7 @@ aURdiffMMCTest <- function(Y, p, k0, k1, Z = NULL, control = list(), control_dif
   if (!is.matrix(Y)) stop("Observations Y must be a (T x q) matrix.")
   if (p < 1) stop("aURdiffMMCTest: requires p >= 1 (the differenced component uses p - 1 lags).")
   if (is.null(control_diff)) control_diff <- .aug_diff_control(control)
-  # Z handling as in aURdiffLMCTest: rows 2..T, in levels, never differenced.
+  # Z as in aURdiffLMCTest(): rows 2..T, in levels.
   Z_diff <- if (is.null(Z)) NULL else Z[-1, , drop = FALSE]
   mmc_levels <- MMCLRTest(Y, p, k0, k1, Z = Z, control = control)
   mmc_diff   <- MMCLRTest(diff(Y), p - 1L, k0, k1, Z = Z_diff, control = control_diff)
