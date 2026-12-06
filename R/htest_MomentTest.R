@@ -74,7 +74,7 @@ DLMCTest <- function(Y, p, control = list()){
   con <- list(N = 99,
               simdist_N = 10000,
               getSE = TRUE)
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- names(con)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -92,7 +92,7 @@ DLMCTest <- function(Y, p, control = list()){
   rownames(theta) <- paste0("phi_", seq(1:p))
   # ----- Simulate distribution 
   params    <- approxDistDL(Tsize-p, con$simdist_N)
-  sim_ms    <- sim_DLmoments(Tsize - p, con$N)  # sample size = T - p to match the AR(p) residual count (exchangeability; Dufour & Luger 2017)
+  sim_ms    <- sim_DLmoments(Tsize - p, con$N)  # T - p observations, as many as the residuals of the AR(p) model
   Fmin_sim  <- as.matrix(sort(combine_stat(sim_ms, params, "min")))
   Fprd_sim  <- as.matrix(sort(combine_stat(sim_ms, params, "prod")))
   # ----- Compute test stat
@@ -162,11 +162,11 @@ DLMMC_bounds <- function(mdl_h0, con){
     theta_upp <- pmin(theta_upp, con$phi_upp)
   }
   # ----- output
-  # Same rationale as MMC_bounds(): theta_low, theta_upp and theta_0 should all be
-  # finite by this point, but a pathological fit can still hand this function a
-  # non-finite theta_0 having only triggered a warning upstream, and `if (any(NA >
-  # x))` throws an opaque generic error instead of an informative one. Caught
-  # explicitly, once, so the two checks below can assume everything is finite.
+  # As in MMC_bounds(): the limits and the estimate must be finite. A fit that
+  # failed with only a warning can still reach this point with an estimate that
+  # is not finite, and the comparisons below would then stop with an error that
+  # names nothing. The case is reported here, so that the two checks below can
+  # take finite values for granted.
   if (any(!is.finite(theta_low)) || any(!is.finite(theta_upp)) || any(!is.finite(theta_0))){
     bad <- which(!is.finite(theta_low) | !is.finite(theta_upp) | !is.finite(theta_0))
     nm  <- names(theta_0)[bad]
@@ -270,7 +270,7 @@ DLMMCTest <- function(Y, p, control = list()){
               threshold_stop = 1,
               maxit = 1000,
               optim_control = list())
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- names(con)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -292,8 +292,9 @@ DLMMCTest <- function(Y, p, control = list()){
   }
   # ----- Get parameters from approximated distribution 
   params <- approxDistDL(Tsize-p, con$simdist_N)
-  # ----- Simulated process eta_i is fixed (see pg. 721 of Dufour & Luger 2017) and so simulated statistics are fixed
-  sim_ms    <- sim_DLmoments(Tsize - p, con$N)  # sample size = T - p to match the AR(p) residual count (exchangeability; Dufour & Luger 2017)
+  # ----- The simulated errors are drawn once (Dufour & Luger 2017, p. 721), so
+  # the simulated statistics are the same at every value of the search
+  sim_ms    <- sim_DLmoments(Tsize - p, con$N)  # T - p observations, as many as the residuals of the AR(p) model
   Fmin_sim  <-  as.matrix(sort(combine_stat(sim_ms, params, "min")))
   Fprd_sim  <-  as.matrix(sort(combine_stat(sim_ms, params, "prod")))
   # ----- Define starting values, lower & upper bounds for search
@@ -352,8 +353,8 @@ DLMMCTest <- function(Y, p, control = list()){
                           lower = theta_low, upper = theta_upp, 
                           maxiter = con$maxit, maxFitness = con$threshold_stop, 
                           monitor = (con$silence==FALSE), suggestions = t(theta_0))
-    theta_min <- as.matrix(mmc_min_out@solution[1,])  # keeps on the first set that gives optim output
-    theta_prod <- as.matrix(mmc_prd_out@solution[1,]) # keeps on the first set that gives optim output
+    theta_min <- as.matrix(mmc_min_out@solution[1,])  # first solution, if the search returns several
+    theta_prod <- as.matrix(mmc_prd_out@solution[1,]) # first solution, if the search returns several
     pval_min <- mmc_min_out@fitnessValue
     pval_prod <- mmc_prd_out@fitnessValue
     

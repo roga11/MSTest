@@ -36,7 +36,7 @@ CHPTest <- function(Y, p, control = list()){
               rho_b = 0.7,
               msvar = FALSE,
               getSE = TRUE)
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- names(con)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -49,7 +49,7 @@ CHPTest <- function(Y, p, control = list()){
   cv3     <- chpStat(mdl_h0, con$rho_b, con$msvar)
   supts   <- cv3[1]
   expts   <- cv3[2]
-  # --------------- Bootstrap Critival Values
+  # --------------- Bootstrap critical values
   SN        <- CHPbootCV(mdl_h0, con$rho_b, con$N, con$msvar)
   supTS_N   <- as.matrix(sort(SN[,1]))
   expTS_N   <- as.matrix(sort(SN[,2]))

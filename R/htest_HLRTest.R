@@ -60,7 +60,7 @@ HLRTest <- function(Y, p, control = list()){
               optim_method = "gp-optim",
               theta_null_low = NULL,
               theta_null_upp = NULL)
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- names(con)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -97,8 +97,7 @@ HLRTest <- function(Y, p, control = list()){
   gar   <- matrix(rep(seq(from = -1, to = 1, length.out = con$gridsize), HLR_opt_ls$kx-1), nrow = con$gridsize, ncol = HLR_opt_ls$kx-1)
   gsig  <- matrix(rep(seq(from = con$siggrid_from, by = con$siggrid_by, length.out = con$gridsize), con$msvar), nrow = con$gridsize, ncol = con$msvar)
   gx    <- do.call(expand.grid, as.data.frame(cbind(gmu, gar, gsig)))
-  # ---------- Calculation Under null # Regression 
-  # LR from Null 
+  # ---------- Null model: its estimates and its likelihood
   b <- c(mdl_h0$beta,mdl_h0$stdev)
   null <- clike(b, HLR_opt_ls)
   # ---------- Perform Test
@@ -221,13 +220,8 @@ HLRparamSearch <- function(gx, gp, gq, b, null, HLR_opt_ls){
           next
         }
         # Optimization (optimal theta which contains constant in regime 1, ar coefs, and variance)
-        #optlst <- stats::optim(bs, mclike, dmclike, HLR_opt_ls = HLR_opt_ls_tmp, method = 'BFGS')
         if (HLR_opt_ls$optim_method == "gp-optim"){
           optlst <- NULL
-          # try(
-          #   optlst <- stats::optim(bs, mclike, dmclike, HLR_opt_ls = HLR_opt_ls_tmp, method = 'L-BFGS-B', lower = lowb, upper = uppb)   
-          # )
-          
           optlst <- tryCatch(
             stats::optim(
               bs, mclike, dmclike,
@@ -276,7 +270,6 @@ HLRparamSearch <- function(gx, gp, gq, b, null, HLR_opt_ls){
           nw <- nw+1
         }
         drawsLs[[j]] <- draws
-        #bs <- bnew
       }
     }
   } 
@@ -433,8 +426,10 @@ marklike <- function(ths, HLR_opt_ls){
     fit[it] <- ff
     it <- it+1
   }
-  # some values of b0 in optimization produce qq1 and/or qq0 =0 and result
-  # in pp =NaN and everything after also NaN. This line eliminates these.
+  # At some parameter values tried by the optimizer the regime probabilities
+  # are 0/0 and the likelihood is not a number from that date on. Those dates
+  # are marked with a negative value; the log-likelihood is then set to -1000
+  # below, so that the optimizer moves away from such values.
   fit[is.nan(fit)]<- -9999
   
   if (min(fit)>0){

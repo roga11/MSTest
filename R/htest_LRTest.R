@@ -1,4 +1,5 @@
-# Package-level environment for cluster caching (avoids repeated cluster creation in MMC)
+# Environment of the package where MMCLRTest() keeps its cluster of workers, so
+# that the cluster is created once and not at every evaluation of the p-value
 .MSTest_cluster_env <- new.env(parent = emptyenv())
 
 #' @title Monte Carlo Likelihood Ratio Test sample distribution (parallel version)
@@ -27,10 +28,12 @@
 LR_samp_dist_par <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_control,
                               workers, seed = NULL,
                               predrawn_eps = NULL, predrawn_state_rand = NULL){
-  # ----- Cap workers at N (no benefit to more workers than simulations;
-  # also prevents per-worker pre-drawn buffer slice from falling below retry budget)
+  # ----- No more workers than simulations: more would be of no use, and each
+  # worker needs enough pre-drawn samples for the simulations it may have to
+  # repeat
   if (workers > N) workers <- N
-  # ----- Get or create cluster
+  # ----- Use the stored cluster if it has this number of workers; otherwise
+  # create one for this call and stop it at the end
   cl <- .MSTest_cluster_env$cl
   own_cluster <- FALSE
   if (is.null(cl) || length(cl) != workers) {
@@ -39,12 +42,10 @@ LR_samp_dist_par <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_co
     own_cluster <- TRUE
   }
   if (own_cluster) on.exit(parallel::stopCluster(cl), add = TRUE)
-  # ----- Set reproducible parallel RNG (L'Ecuyer-CMRG)
-  # When pre-drawn innovations are provided AND seed is NULL (MMC via C++),
-  # skip RNG reset — workers keep their deterministic state from cluster setup
-  # (seeded once in MMCLRTest). This ensures EM starting values within workers
-  # are reproducible across optimizer iterations.
-  # When seed is provided (LMCLRTest) or no predrawn innovations, always seed.
+  # ----- Random numbers of the workers (L'Ecuyer-CMRG streams). They are set
+  # here from 'seed', except when pre-drawn errors are given without a seed:
+  # that is the call made from the search of MMCLRTest(), which has already set
+  # the streams of its cluster, and they are left as they are.
   if (is.null(predrawn_eps) || !is.null(seed)) {
     if (!is.null(seed)) {
       parallel::clusterSetRNGStream(cl, iseed = seed)
@@ -53,13 +54,14 @@ LR_samp_dist_par <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_co
     }
   }
   if (!is.null(predrawn_eps)) {
-    # ----- Pre-drawn mode: slice innovations per worker (Dufour 2006, Prop. 4.2)
+    # ----- Pre-drawn errors (the same simulated errors at every parameter value
+    # of the search, Dufour 2006, Proposition 4.2): each worker receives its share
     N_buffer <- length(predrawn_eps)
     N_per <- diff(round(seq(0, N, length.out = workers + 1)))
     N_buf_per <- diff(round(seq(0, N_buffer, length.out = workers + 1)))
     buf_ends <- cumsum(N_buf_per)
     buf_starts <- c(0, buf_ends[-length(buf_ends)])
-    # Per-worker slices (only send what each worker needs)
+    # the share of each worker
     eps_slices <- lapply(seq_len(workers), function(w) {
       predrawn_eps[(buf_starts[w] + 1):buf_ends[w]]
     })
@@ -80,7 +82,7 @@ LR_samp_dist_par <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_co
       MoreArgs = list(mdl_h0 = mdl_h0, k1 = k1, burnin = burnin, Z = Z,
                       mdl_h0_control = mdl_h0_control, mdl_h1_control = mdl_h1_control))
   } else {
-    # ----- Fresh-draw mode: existing parLapply with L'Ecuyer-CMRG streams
+    # ----- No pre-drawn errors: each worker draws its own
     N_per <- diff(round(seq(0, N, length.out = workers + 1)))
     LRN_all <- parallel::parLapply(cl, N_per,
       function(n_i, mdl_h0, k1, burnin, Z, mdl_h0_control, mdl_h1_control) {
@@ -112,18 +114,18 @@ LR_samp_dist_par <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_co
 estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
   if ((k==1) & (p==0)){
     # Normally distributed model
-    control$const <- TRUE # forced to be TRUE for hypothesis testing
+    control$const <- TRUE # the tests need a model with a constant
     mdl <- Nmdl(Y, Z, control)
     mdl$converged = TRUE
   }else if ((k>1) & (p==0)){
     # Hidden Markov model
     mdl <- HMmdl(Y, k, Z, control)
-    # EM fits report convergence per the criterion chosen by control$conv; MLE fits
-    # do not set the flag, so fall back to the parameter-change test for them.
+    # A fit that does not report whether it converged is judged by the change
+    # of the parameters at its last iteration.
     if (is.null(mdl$converged)) mdl$converged = (mdl$deltath <= mdl$control$thtol)
   }else if ((k==1) & (q==1) & (p>0)){
     # Autoregressive model
-    control$const <- TRUE # forced to be TRUE for hypothesis testing
+    control$const <- TRUE # the tests need a model with a constant
     if (is.null(Z) | (length(Z)==0)){
       mdl <- ARmdl(Y, p, control)
       mdl$converged = TRUE 
@@ -135,18 +137,18 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
     # Markov switching model
     if (is.null(Z) | (length(Z)==0)){
       mdl <- MSARmdl(Y, p, k, control)
-      # EM fits report convergence per the criterion chosen by control$conv; MLE fits
-    # do not set the flag, so fall back to the parameter-change test for them.
+      # A fit that does not report whether it converged is judged by the change
+      # of the parameters at its last iteration.
     if (is.null(mdl$converged)) mdl$converged = (mdl$deltath <= mdl$control$thtol)  
     }else{
       mdl <- MSARXmdl(Y, p, k, Z, control)
-      # EM fits report convergence per the criterion chosen by control$conv; MLE fits
-    # do not set the flag, so fall back to the parameter-change test for them.
+      # A fit that does not report whether it converged is judged by the change
+      # of the parameters at its last iteration.
     if (is.null(mdl$converged)) mdl$converged = (mdl$deltath <= mdl$control$thtol)
     }
   }else if ((k==1) & (q>1) & (p>0)){
     # Vector autoregressive model
-    control$const <- TRUE # forced to be TRUE for hypothesis testing
+    control$const <- TRUE # the tests need a model with a constant
     if (is.null(Z) | (length(Z)==0)){
       mdl <- VARmdl(Y, p, control)
       mdl$converged = TRUE 
@@ -158,13 +160,13 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
     # Vector autoregressive Markov switching model
     if (is.null(Z) | (length(Z)==0)){
       mdl <- MSVARmdl(Y, p, k, control)
-      # EM fits report convergence per the criterion chosen by control$conv; MLE fits
-    # do not set the flag, so fall back to the parameter-change test for them.
+      # A fit that does not report whether it converged is judged by the change
+      # of the parameters at its last iteration.
     if (is.null(mdl$converged)) mdl$converged = (mdl$deltath <= mdl$control$thtol)
     }else{
       mdl <- MSVARXmdl(Y, p, k, Z, control)
-      # EM fits report convergence per the criterion chosen by control$conv; MLE fits
-    # do not set the flag, so fall back to the parameter-change test for them.
+      # A fit that does not report whether it converged is judged by the change
+      # of the parameters at its last iteration.
     if (is.null(mdl$converged)) mdl$converged = (mdl$deltath <= mdl$control$thtol)
     }
   }
@@ -172,14 +174,13 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 }
 
 
-# Estimation for the SIMULATED side of the Monte Carlo tests, wrapped so a
-# failed fit returns NULL instead of signaling an R error: the per-draw retry
-# machinery in LR_samp_dist treats failure as "skip/retry", but an error
-# raised through the C++ callback would still run every calling handler up
-# the caller's stack before being absorbed, so condition-recording callers
-# (testthat, logging harnesses built on withCallingHandlers) would record
-# hundreds of phantom errors per penalized candidate. tryCatch's exiting
-# handler pre-empts outer calling handlers, so nothing escapes.
+# Estimation of a simulated sample in the Monte Carlo tests. A fit that fails
+# returns NULL instead of raising an R error; LR_samp_dist() then draws another
+# sample. An R error raised inside the simulation loop would be absorbed there
+# too, but only after every handler set by the caller had seen it, so that a
+# caller recording conditions (a test framework, a logging wrapper) would
+# record an error for each failed fit. tryCatch() stops the error here, before
+# any handler of the caller.
 .estimMdl_quiet <- function(Y, p, q, k, Z = NULL, control = list()){
   tryCatch(estimMdl(Y, p, q, k, Z, control), error = function(e) NULL)
 }

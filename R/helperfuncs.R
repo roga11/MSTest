@@ -85,7 +85,7 @@ argrid_MSARmdl <- function(mu, sig, k, ar, msmu, msvar){
   # get matrix of mu and sigma
   mu_stategrid[] <- mu[mu_stategrid]
   sig_stategrid[] <- sig[sig_stategrid]
-  sig_stategrid <- sig_stategrid[,1] # sig doesnt have AR seq
+  sig_stategrid <- sig_stategrid[,1] # variance depends on the current regime only
   musig_out <- list()
   musig_out[["mu"]] <- as.matrix(mu_stategrid)
   musig_out[["sig"]] <- as.matrix(sig_stategrid)
@@ -315,8 +315,8 @@ thetaSE <- function(mdl){
 #     tell the value from the bound;
 #   - autoregressive coefficients at the stationarity margin (the margin is one
 #     restriction on the whole block, so the block is held fixed);
-#   - a transition-matrix column with fewer than two entries left: the last
-#     entry is determined by the column sum.
+#   - every entry of a transition-matrix column, when fewer than two of its
+#     entries are left free: the remaining one is fixed by the column sum.
 .se_fixed_set <- function(mdl){
   npar  <- length(mdl$theta)
   th    <- as.numeric(mdl$theta)
@@ -432,10 +432,10 @@ thetaSE <- function(mdl){
 # zero.tol about 1.8e-5) and evaluates the log-likelihood at theta +/- h_i e_i
 # and theta +/- (h_i e_i + h_j e_j). These functions return per-coordinate d
 # and eps so that every evaluation stays inside the parameter space:
-#   - a transition probability p uses h = 0.01 p, the default for these
-#     entries, unless that is smaller than 1e-4 (the second difference is then
-#     dominated by rounding error) or larger than half the distance to 0 and to
-#     1 or a quarter of the dependent entry of the same column;
+#   - a transition probability p uses h = 0.01 p, unless that is smaller than
+#     1e-4 (the second difference is then dominated by rounding error) or
+#     larger than half the distance to the nearer of 0 and 1, or than a quarter
+#     of the dependent entry of the same column;
 #   - a mean uses h = 0.1 s, with s the error standard deviation of its series
 #     (the smallest across regimes), so the step does not depend on where the
 #     data are located (see .se_mean_steps());
@@ -454,11 +454,11 @@ thetaSE <- function(mdl){
 # step is set instead to 0.1 s, with s the error standard deviation of the
 # mean's series (the square root of its variance parameter, the smallest across
 # regimes): a step that does not depend on the location of the data and scales
-# with their units. Means are stored series by series
-# (regime by regime when they switch), so the i-th mean belongs to series
-# ((i - 1) mod q) + 1. 'pos' are the positions in theta of the perturbed
-# coordinates; d and eps are their step arguments. Without a usable variance the
-# default step is kept.
+# with their units. Means are stored regime by regime, each regime listing its
+# q series in order (a single block when the mean does not switch), so the
+# i-th mean belongs to series ((i - 1) mod q) + 1. 'pos' are the positions in
+# theta of the perturbed coordinates; d and eps are their step arguments.
+# Without a usable variance the default step is kept.
 .se_mean_steps <- function(mdl, pos, d, eps){
   out <- list(d = d, eps = eps)
   mu_ind  <- as.numeric(mdl$theta_mu_ind)
@@ -495,10 +495,11 @@ thetaSE <- function(mdl){
 #   coefficient of regressor m in the equation of series i:     1e-3 s_i / sd(z_m);
 # with s_i the error standard deviation of series i (as in .se_mean_steps()).
 # The minimum is about 1e-3 sqrt(n) standard errors of the coefficient. A
-# coefficient whose default step is larger keeps the default step. Coefficients
-# are stored equation by equation: for each series, its q p autoregressive
-# coefficients (lag by lag, the q series within a lag), and its regressor
-# coefficients. Without usable scales the default step is kept.
+# coefficient whose default step is larger keeps the default step. The
+# autoregressive coefficients are stored equation by equation: for each series,
+# its q p coefficients, lag by lag, the q series within a lag. The regressor
+# coefficients form a separate block, ordered as stated where they are handled
+# below. Without usable scales the default step is kept.
 .se_coef_steps <- function(mdl, pos, d, eps){
   out <- list(d = d, eps = eps)
   th <- as.numeric(mdl$theta)
@@ -785,9 +786,13 @@ thetaSE <- function(mdl){
 # A parameter held at a bound should have the likelihood falling as it moves
 # into the interior. Returns the positions (in theta) of fixed parameters for
 # which the likelihood RISES into the interior: the reported point is then not
-# a maximum of the constrained problem in that coordinate. Transition entries
-# above 0.5 (an entry at the upper bound of its column) are not checked: they
-# move only together with the other entries of the column.
+# a maximum of the constrained problem in that coordinate. A fixed transition
+# entry is moved up by a small step and the largest entry of its column down by
+# the same step, so the column still sums to 1. The largest entry of a column
+# and any entry above 0.5 are not checked. A fixed variance is moved up at the
+# floor and down at the ceiling (not checked when both bounds bind in its
+# covariance matrix); a fixed autoregressive block is shrunk towards zero as a
+# whole.
 .se_fixed_score_check <- function(mdl, fixed, ll_fn){
   th <- as.numeric(mdl$theta)
   l0 <- tryCatch(ll_fn(th), error = function(e) NA_real_)
@@ -936,19 +941,22 @@ thetaSE <- function(mdl){
 # ---------------------------------------------------------------------------- #
 # Canonical regime labeling.
 #
-# Estimation is invariant to permuting regime labels, so a fitted model's
-# labeling is arbitrary. This orders state 1 as the least persistent regime and
-# the last state as the most persistent, needed wherever a fixed labeling
-# convention matters (e.g. burnin = 0 simulation, which starts every draw in
-# state 1). Never called automatically.
+# The likelihood does not change when the regime labels are permuted, so the
+# labels of a fitted model are arbitrary. This orders the regimes from the least
+# persistent (state 1) to the most persistent (last state), by the diagonal of
+# the transition matrix. The boundary procedures of the tests call it on the
+# null fit, because their simulations start the regime path in state 1; users
+# may also call it directly.
 # ---------------------------------------------------------------------------- #
 
-# Index permutation of a FULL theta vector implementing a regime relabeling.
-# theta's shared layout (see .theta_len_ms) is mu | phi | betaZ | sigma | vec(P):
-# mu and sigma are permuted regime-block-wise (only if they switch at all -- a
-# regime-invariant mu or sigma has no regime axis to permute); phi and betaZ are
-# unchanged (never regime-indexed); P is permuted on BOTH the row and column
-# index, since a transition probability names two regimes, not one.
+# Index permutation of a full theta vector implementing a regime relabeling.
+# All Markov switching classes store theta in the order: means, autoregressive
+# coefficients, regressor coefficients, variances, vec(P) (see .theta_len_ms()).
+# The means and the variances are permuted block by block, each block being one
+# regime, but only when they switch (a mean or variance that does not switch
+# has no regime to permute). The autoregressive and regressor coefficients do
+# not depend on the regime and are unchanged. P is permuted on both its row and
+# its column index, since a transition probability refers to two regimes.
 .canon_theta_perm_idx <- function(k, q, p, qz, msmu, msvar, perm){
   msmu  <- isTRUE(as.logical(msmu))
   msvar <- isTRUE(as.logical(msvar))
@@ -1042,7 +1050,8 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
   k <- mdl$k; q <- mdl$q; p <- mdl$p
   qz <- if (is.null(mdl$Z)) 0L else NCOL(mdl$Z)
   npar <- length(mdl$theta)
-  # Read P from theta, not mdl$P: mdledit() products can carry a stale mdl$P.
+  # Read P from theta, which defines the fitted parameters; a model whose theta
+  # was edited by hand may carry an mdl$P that no longer matches it.
   P_ind  <- as.numeric(mdl$theta_P_ind)
   P_th   <- matrix(as.numeric(mdl$theta)[P_ind == 1], k, k)
   if (!is.null(mdl$P) && !isTRUE(all.equal(P_th, mdl$P, tolerance = 1e-8, check.attributes = FALSE))){
@@ -1068,7 +1077,8 @@ canonicalize_regimes <- function(mdl, by = "persistence"){
   out$stdev     <- .canon_permute_field(mdl$stdev, perm, "rows")
   out$beta      <- .canon_permute_field(mdl$beta, perm, "cols")
   out$P    <- mdl$P[perm, perm, drop = FALSE]
-  out$pinf <- .canon_permute_field(mdl$pinf, perm, "rows")   # (k x 1) matrix on every real fit -- kept that way, not flattened
+  # pinf is a k x 1 matrix and keeps that shape
+  out$pinf <- .canon_permute_field(mdl$pinf, perm, "rows")
   out$St   <- mdl$St[, perm, drop = FALSE]
   if (!is.null(mdl$sigma_floor_binding)) out$sigma_floor_binding <- as.logical(mdl$sigma_floor_binding)[perm]
   if (!is.null(mdl$sigma_ceiling_binding)) out$sigma_ceiling_binding <- as.logical(mdl$sigma_ceiling_binding)[perm]
@@ -1151,9 +1161,10 @@ thetaSE_louis <- function(mdl) {
   k      <- mdl$k
 
   # --- Recover extended-state smoothed probabilities ---
-  # mdl$St is always T x k (marginal). For MSAR/MSVAR models with extended states
-
-  # (M = k^(p+1)), we re-run the forward-backward pass to get T x M probabilities.
+  # mdl$St is T x k (one column per regime). For MSAR and MSVAR models the
+  # observation density depends on the regimes of the last p + 1 periods (the
+  # extended state, M = k^(p+1) values), so the smoothing pass is run again to
+  # obtain the T x M probabilities.
   xi   <- NULL
   exog <- FALSE
 
@@ -1256,7 +1267,8 @@ thetaSE_louis <- function(mdl) {
       if (exog) eps <- eps - Zdm %*% betaZ_mat
       sig_idx <- if (msvar) ((xk-1)*sigN + 1):(xk*sigN) else 1:sigN
       sigma_k <- covar_unvech(sig_vec[sig_idx], q)
-      # Floor eigenvalues to keep sigma PD for numDeriv perturbations
+      # Raise eigenvalues below 1e-10 so that sigma stays positive definite
+      # when numDeriv perturbs it
       eig_s <- eigen(sigma_k, symmetric = TRUE)
       eig_s$values <- pmax(eig_s$values, 1e-10)
       sigma_k <- eig_s$vectors %*% diag(eig_s$values, nrow = q) %*% t(eig_s$vectors)
@@ -1274,7 +1286,8 @@ thetaSE_louis <- function(mdl) {
 # Q-function for MSARmdl / MSARXmdl (univariate, extended states M = k^(p+1))
 # Uses T x M smoothed probabilities from ExpectationM.
 # For extended state n = (i_0, ..., i_p), the observation density is:
-#   N(y_t; mu_{i_0} + sum_j phi_j*(y_{t-j} - mu_{i_j}) + Z*beta, sigma^2_{i_0})
+#   N(y_t; mu_{i_0} + sum_j phi_j*(y_{t-j} - mu_{i_j}) + Zc*beta, sigma^2_{i_0})
+# where i_j is the regime at lag j and Zc the regressors centred at their means.
 .louis_Q_MSAR <- function(mdl, xi, exog) {
   y     <- as.vector(mdl$y)
   x     <- as.matrix(mdl$x)
@@ -1333,10 +1346,11 @@ thetaSE_louis <- function(mdl) {
   }
 }
 
-# Q-function for MSVARmdl / MSVARXmdl (multivariate, extended states M = k^(ar+1))
-# Uses T x M smoothed probabilities from ExpectationM.
+# Q-function for MSVARmdl / MSVARXmdl (multivariate, extended states
+# M = k^(ar+1)). Uses T x M smoothed probabilities from ExpectationM.
 # For extended state n = (i_0, ..., i_ar), the observation density is:
-#   N(y_t; mu_{i_0} + sum_j A_j*(y_{t-j} - mu_{i_j}) + Z*beta, Sigma_{i_0})
+#   N(y_t; mu_{i_0} + sum_j A_j*(y_{t-j} - mu_{i_j}) + Zc*beta, Sigma_{i_0})
+# where i_j is the regime at lag j and Zc the regressors centred at their means.
 .louis_Q_MSVAR <- function(mdl, xi, exog) {
   y     <- as.matrix(mdl$y)
   x     <- as.matrix(mdl$x)
@@ -1375,7 +1389,7 @@ thetaSE_louis <- function(mdl) {
     }
     pos     <- n_mu + 1L
     phi_vec <- th[pos:(pos + q*q*ar - 1L)]
-    phi     <- t(matrix(phi_vec, q*ar, q))  # q x (q*ar), matches C++ convention
+    phi     <- t(matrix(phi_vec, q*ar, q))  # q x (q*ar): row i is equation i
     pos     <- pos + q*q*ar
     betaZ_mat <- NULL
     if (exog) {
@@ -1392,7 +1406,8 @@ thetaSE_louis <- function(mdl) {
     for (xk in seq_len(k)) {
       sig_idx <- if (msvar) ((xk-1)*sigN + 1):(xk*sigN) else 1:sigN
       sigma_k <- covar_unvech(sig_vec[sig_idx], q)
-      # Floor eigenvalues to keep sigma PD for numDeriv perturbations
+      # Raise eigenvalues below 1e-10 so that sigma stays positive definite
+      # when numDeriv perturbs it
       eig_s <- eigen(sigma_k, symmetric = TRUE)
       eig_s$values <- pmax(eig_s$values, 1e-10)
       sigma_k <- eig_s$vectors %*% diag(eig_s$values, nrow = q) %*% t(eig_s$vectors)
@@ -1462,12 +1477,14 @@ interMSVARmdl <- function(mdl){
 }
 
 # Project an MLE starting vector into the user-supplied box [lo, up].
-# nloptr::slsqp() throws a hard error ("at least one element in x0 < lb") when the
-# starting value violates the box, which burns a 'maxit_converge' retry per draw.
-# The trailing k*k entries (transition matrix P, column-stochastic) are additionally
-# projected onto {column sums = 1} within the box by iterative proportional slack
-# redistribution (clip-and-renormalise alone can leave the box for k >= 3).
-# Returns theta_0 unchanged when both bounds are NULL or malformed.
+# nloptr::slsqp() stops with an error when the starting value is outside the
+# box, which would cost one attempt of 'maxit_converge'. The last k*k entries
+# (the transition matrix P, whose columns sum to 1) are then moved, column by
+# column, so that each column sums to 1 while staying in the box: the shortfall
+# or excess is spread over the entries in proportion to their room to move,
+# and this is repeated a few times (clipping and rescaling alone can leave the
+# box when k >= 3). Returns theta_0 unchanged when both bounds are NULL or
+# their length does not match theta_0.
 .mle_project_start <- function(theta_0, lo, up, k){
   n <- length(theta_0)
   if (is.null(lo) && is.null(up)) return(theta_0)
@@ -1648,14 +1665,14 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     return(-ineq_constraint)
   }
   loglike_wrapper <- function(theta) logLike_HMmdl_min(theta, mdl_in, k)
-  # project starting values into the user box (no-op when bounds are NULL)
-  # transition-probability bound (control transition_constraint): lower limits
+  # Transition-probability bound (control transition_constraint): lower limits
   # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged
+  # bound the user's limits are passed on unchanged. The starting values are
+  # then moved into the box (nothing changes when there are no limits).
   P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
   bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
   theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # use nloptr optimization to minimize (maximize) likelihood
+  # slsqp minimizes minus the log-likelihood under the constraints above
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
@@ -1784,7 +1801,8 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       ineq_constraint = c((roots-root_floor), ineq_constraint)
     }
     if (mle_variance_constraint>=0){
-      # variances (lower bound is 1% of single regime variance)
+      # variances: at least mle_variance_constraint times the one-regime
+      # variance (and at most K times it when a ceiling K is set)
       vars_th <- theta[c(rep(0, 1+(k-1)*msmu+p+length(betaZ)), rep(1, 1 + (k-1)*msvar), rep(0, k*k))==1]
       vars <- vars_th - c(mle_variance_constraint*var_k1)
       ineq_constraint <- c(vars, ineq_constraint)
@@ -1805,14 +1823,14 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       logLike_MSARmdl_min(theta, mdl_in, k)
     }
   }
-  # project starting values into the user box (no-op when bounds are NULL)
-  # transition-probability bound (control transition_constraint): lower limits
+  # Transition-probability bound (control transition_constraint): lower limits
   # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged
+  # bound the user's limits are passed on unchanged. The starting values are
+  # then moved into the box (nothing changes when there are no limits).
   P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
   bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
   theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # use nloptr optimization to minimize (maximize) likelihood
+  # slsqp minimizes minus the log-likelihood under the constraints above
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
@@ -1948,13 +1966,13 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     Pvec = theta[(length(theta)-k*k+1):(length(theta))]
     ineq_constraint = c(Pvec, 1-Pvec)
     if (mle_stationary_constraint==TRUE){
-      # eigen values of companion matrix: stationarity requires all |eigenvalue| <= 1.
-      # (The previous form c(|m-1|, 1-|m-1|) only bounded |eigenvalue| to [0, 2],
-      # admitting explosive solutions.)
+      # eigenvalues of the companion matrix: stationarity requires all of
+      # them to have modulus at most 1.
       phi <- t(matrix(theta[c(rep(0, q + q*(k-1)*msmu), rep(1, phi_len), rep(0, length(theta) - (q + q*(k-1)*msmu)-phi_len))==1], q*p, q))
       Fmat <- companionMat(phi,p,q)
       eig_mod <- Mod(eigen(Fmat)[[1]])
-      eig_mod[!is.finite(eig_mod)] <- 1e6  # finite penalty keeps slsqp's FD jacobian defined
+      # a finite value keeps slsqp's numerical derivatives defined
+      eig_mod[!is.finite(eig_mod)] <- 1e6
       ineq_constraint = c(1-eig_mod, ineq_constraint)
     }
     if (mle_variance_constraint>=0){
@@ -1982,14 +2000,14 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       logLike_MSVARmdl_min(theta, mdl_in, k)
     }
   }
-  # project starting values into the user box (no-op when bounds are NULL)
-  # transition-probability bound (control transition_constraint): lower limits
+  # Transition-probability bound (control transition_constraint): lower limits
   # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged
+  # bound the user's limits are passed on unchanged. The starting values are
+  # then moved into the box (nothing changes when there are no limits).
   P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
   bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
   theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # use nloptr optimization to minimize (maximize) likelihood
+  # slsqp minimizes minus the log-likelihood under the constraints above
   res <- nloptr::slsqp(x0 = theta_0,
                        fn = loglike_wrapper,
                        gr = NULL,
@@ -2066,8 +2084,9 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   return(out)
 }
 
-# Half-vectorization matching the C++ covar_vech() convention
-# (row-wise upper triangle == column-major lower triangle for symmetric M).
+# Half-vectorization in the order of the C++ covar_vech(): the upper triangle
+# read row by row, which for a symmetric M is the lower triangle read column
+# by column.
 .ws_vech <- function(M){
   M <- as.matrix(M)
   return(M[lower.tri(M, diag = TRUE)])
@@ -2082,7 +2101,9 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   p  <- mdl_h0$p
   if (is.null(p)) p <- 0
   exog <- !is.null(mdl_h0$betaZ)
-  # ----- means (k0 x q; MS outputs duplicate rows when msmu = FALSE)
+  # ----- means (k0 x q). A Markov switching fit has one row per regime
+  # (repeated when the mean does not switch); the mean of a linear model is a
+  # vector of length q and is reshaped to one row.
   mu_m <- as.matrix(mdl_h0$mu)
   if (nrow(mu_m) != k0) mu_m <- matrix(as.numeric(mu_m), k0, q, byrow = TRUE)
   # ----- covariances (list of k0 q x q; variances for q = 1)
@@ -2144,7 +2165,9 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     P_new <- matrix(0.2 / max(1, k1 - 1), k1, k1)
     diag(P_new) <- 0.8
   }else{
-    # lumpability-exact expansion: P1[(i,a),(c,b)] = w_{i,a} * P0[i,c]
+    # exact expansion: P1[(i,a),(c,b)] = w_{i,a} * P0[i,c], where (i,a) is copy
+    # a of regime i. Summing over the copies gives back P0, so the regime
+    # process of the k0-regime fit is reproduced exactly (lumpability).
     Rm <- matrix(0, k1, k0)
     Cm <- matrix(0, k0, k1)
     r <- 0
@@ -2178,9 +2201,11 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   return(c(mu_block, phi_block, x_block, sig_block, as.vector(P_new)))
 }
 
-# Unperturbed embedding (likelihood exactly equal to the k0-regime fit's;
-# all extra clones assigned to `split_regime`). Used by tests and as the
-# theoretical basis of the LR >= 0 floor.
+# Unperturbed embedding: a k1-regime theta whose likelihood equals that of the
+# k0-regime fit, with all extra copies of regime 'split_regime'. Used by the
+# tests of the package. When the constraints of the alternative admit this
+# point, a fully maximized alternative has a likelihood at least that of the
+# null fit, which is why the tests floor the statistic at 0.
 .embed_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, split_regime = 1){
   src <- .ws_extract(mdl_h0)
   if (is.null(msmu))  msmu  <- if (!is.null(mdl_h0$msmu))  mdl_h0$msmu  else TRUE
@@ -2243,14 +2268,14 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 
 
 # ============================================================================== #
-# EM regime-variance floor helpers (constrained ML; see em_variance_constraint)
+# Empty regimes and the variance constraint (floor and optional ceiling)
 # ============================================================================== #
 
 # Per-regime indicator of an empty regime: the smoothed probabilities of the
 # regime sum to less than 1e-6 n over the n observations, the weight below which
 # the EM algorithm no longer updates that regime's variance and transition
-# column (they keep their last values). The fit then has fewer regimes in use
-# than it reports.
+# column (and, in a hidden Markov model, its mean); they keep their last
+# values. The fit then has fewer regimes in use than it reports.
 .regime_empty <- function(St){
   if (is.null(St)) return(NULL)
   St <- as.matrix(St)
@@ -2268,8 +2293,8 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 # name of the method in use), otherwise the value of the earlier name of the
 # method in use. The resolved value is stored under all three names, so a model
 # refitted from its stored control, with either method, uses the same floor. A
-# negative earlier name (no floor under EM; no restriction at all under MLE,
-# as in earlier versions) is honoured under that name only.
+# negative value of an earlier name (no floor under EM; no restriction at all
+# under MLE) is honoured under that name only.
 # The floor may not exceed 1 and the ceiling ('variance_constraint_upp') may not
 # be below 1: either would exclude the one-regime model (whose variance is 1
 # times the reference), and the hypotheses of a test of the number of regimes
@@ -2355,7 +2380,7 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 #                          by c and K. The set is the same in any units of the
 #                          series.
 #   rule "trace" (q>1)   : smallest eigenvalue of Sigma_j >= c tr(Sigma_lin)/q
-#                          (the rule of earlier versions; no ceiling).
+#                          (no ceiling is available with this rule).
 # Returned: 'lo' and 'hi', the bounds in the coordinates in which eigenvalues
 # are compared (those of Sigma_j itself, or of the matrix scaled by L when
 # 'rel' is TRUE), 'L', and the constants. lo = 0 means no floor.
@@ -2476,15 +2501,12 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 }
 
 # ---------------------------------------------------------------------------- #
-# EM transition-probability bound helpers (constrained EM for P)
+# Checks of model settings and starting values
 # ---------------------------------------------------------------------------- #
-# Validate the transition-matrix block of a user-supplied init_theta: the last
-# k*k entries are vec(P), column-major. Entries must lie in [0,1] and columns
-# must each sum to 1 (tolerance 1e-8, so validly stored columns summing to
-# 1 +- a few ulp pass). Raises an informative error otherwise.
 # Length of theta implied by a model's dimensions and switching flags. One
-# expression covers all five Markov-switching classes because they share the
-# layout mu | phi | betaZ | sigma | vec(P): a univariate model has q = 1, a model
+# expression covers all five Markov switching classes because they store theta
+# in the same order: means, autoregressive coefficients, regressor
+# coefficients, variances, vec(P). A univariate model has q = 1, a model
 # without exogenous regressors has qz = 0, and a model without lags has p = 0.
 .theta_len_ms <- function(k, q, p, qz, msmu, msvar){
   msmu  <- isTRUE(as.logical(msmu))
@@ -2512,6 +2534,8 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   invisible(TRUE)
 }
 
+# A model with k > 1 regimes must have a switching mean or a switching variance;
+# otherwise no parameter depends on the regime.
 .validate_switching <- function(k, msmu, msvar){
   if ((k > 1) && !isTRUE(as.logical(msmu)) && !isTRUE(as.logical(msvar))){
     stop("a ", k, "-regime model needs at least one regime-dependent parameter: ",
@@ -2521,6 +2545,9 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   invisible(TRUE)
 }
 
+# Checks the transition-matrix block of a user-supplied init_theta: the last
+# k*k entries are vec(P), column by column. Entries must lie in [0, 1] and each
+# column must sum to 1 within 1e-8. Raises an informative error otherwise.
 .validate_init_P <- function(init_theta, k){
   th <- as.numeric(init_theta)
   if (length(th) < k*k){
@@ -2573,9 +2600,8 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 # or "MLE". Anything else (a misspelling, a lowercase variant, NULL) errors here
 # by name instead of falling through the method dispatch to an undefined fit.
 .validate_method <- function(method, fn_name){
-  # A factor or a one-element list holding the string compared equal to "EM"/
-  # "MLE" under the previous dispatch, so they remain accepted; the canonical
-  # character string is what is stored.
+  # A factor or a one-element list holding "EM" or "MLE" is accepted; the
+  # character string is what is returned and stored.
   m <- if (is.null(method)) NULL else as.character(unlist(method))
   if (is.null(m) || length(m) != 1L || !(m %in% c("EM", "MLE"))){
     stop(fn_name, ": 'method' must be \"EM\" or \"MLE\" (received ",
@@ -2785,11 +2811,11 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 }
 
 # Stationarity margin (control stationarity_constraint): validation, the
-# binding check, and the boundary-SE rule. The constraint is a single scalar
-# restriction coupling the whole AR block (companion spectral radius
-# <= 1 - delta), so when it binds every phi coordinate's standard error is a
-# boundary estimate and all of them are set to NA -- the asymptotic normal
-# approximation fails for the block jointly, not coordinate-wise.
+# spectral radius of the companion matrix (the largest modulus of its
+# eigenvalues), and the check of whether the margin binds (radius at least
+# (1 - delta)(1 - 1e-6)). The margin is one restriction on the whole
+# autoregressive block (radius at most 1 - delta), so when it binds the whole
+# block is held fixed for the standard errors (see .se_fixed_set()).
 .validate_stationarity_constraint <- function(delta, fn_name){
   if (is.null(delta)) return(0)
   if (!is.numeric(delta) || length(delta) != 1 || !is.finite(delta)){
@@ -2818,12 +2844,14 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
 
 # Constrained least-squares step for the linear AR classes: given the joint
 # OLS coefficients, if the fitted AR block violates the margin, replace it by
-# the constrained value (p = 1: the clip, which is the exact constrained
-# minimizer of the concentrated sum of squares -- the concentrated objective
-# is a strictly convex quadratic whose vertex is the joint OLS phi; p >= 2:
-# the root-scaling projection) and re-solve the remaining coefficients
-# exactly by least squares of (y - x phi*) on them. Returns NULL when the
-# constraint does not bind, so the caller keeps the ordinary fit bitwise.
+# the constrained value and re-solve the remaining coefficients exactly by
+# least squares of (y - x phi*) on them. For p = 1 the constrained value is the
+# clipped coefficient, which is the exact constrained minimizer of the sum of
+# squares (after the other coefficients are concentrated out, the objective is
+# a strictly convex quadratic in phi with its minimum at the OLS value). For
+# p >= 2 the roots are scaled onto the margin. Returns NULL when the constraint
+# does not bind, so the caller keeps the ordinary fit unchanged, and
+# list(applied = FALSE) when the coefficient is not identified.
 .ols_stationarity_step <- function(y, x, W, phi, delta){
   if (!isTRUE(delta > 0)) return(NULL)
   phi <- as.numeric(phi)
