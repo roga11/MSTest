@@ -1,5 +1,11 @@
 # MSTest 0.1.9.9021
 
+## Changes
+
+* `summary()` of an `MMCLRTest()` result now also prints the box of nuisance
+  parameters over which the p-value was maximized and the point at which it is
+  largest.
+
 ## Fixes
 
 * `MMCLRTest()` and `DLMMCTest()`: with two or more autoregressive

@@ -1654,6 +1654,8 @@ summary.LMCLRTest <- function(object, digits = getOption("digits"), ...){
 #' @inheritParams base::summary
 #' @param digits Integer determining the number of significant digits to print.
 #'
+#' @details After the two fitted models and the test, the summary prints the box of the nuisance parameters over which the p-value was maximized (\code{theta_low}, \code{theta_upp}) and the point of the box at which it is largest (\code{theta_h0}).
+#' 
 #' @return The \code{MMCLRTest} object is returned invisibly.
 #' 
 #' @keywords internal
@@ -1687,6 +1689,23 @@ summary.MMCLRTest <- function(object, digits = getOption("digits"), ...){
   colnames(out) <- c(names(object$LRT_0), "p-value")
   rownames(out) <- "MMC_LRT"
   print(format(signif(out, max(1L, digits - 2L))))
+  # ----- The box over which the p-value was maximized, and where it is largest
+  if (!is.null(object$theta_low) && !is.null(object$theta_upp) && !is.null(object$theta_h0)){
+    lo <- as.numeric(object$theta_low)
+    up <- as.numeric(object$theta_upp)
+    at <- as.numeric(object$theta_h0)
+    cat("\nSearch box of the nuisance parameters, and the point with the largest p-value\n")
+    box <- data.frame(lower = lo, "max at" = at, upper = up, check.names = FALSE)
+    rownames(box) <- names(object$theta_low)
+    print(format(signif(box, max(1L, digits - 2L))))
+    cat("The p-value is maximized over this box, subject to the restrictions on the\n",
+        "parameters: stationarity (if imposed), columns of the transition matrix summing\n",
+        "to 1, and positive definite covariance matrices.\n", sep = "")
+    if (any(at < lo - 1e-12 | at > up + 1e-12, na.rm = TRUE)){
+      cat("The largest p-value is at the estimate of the null model, which lies outside\n",
+          "the box; the estimate is always a candidate.\n", sep = "")
+    }
+  }
   invisible(object)
 }
 

@@ -13,4 +13,13 @@ library(testthat); library(MSTest)
 test_file("tests/extended/test-mmc-box-full.R", package = "MSTest", load_package = "none")
 ```
 
+Run all of them, one after the other (about an hour and a half in total):
+
+```r
+Sys.setenv(NOT_CRAN = "true")
+library(testthat); library(MSTest)
+for (f in list.files("tests/extended", pattern = "^test-.*[.]R$", full.names = TRUE))
+  test_file(f, package = "MSTest", load_package = "none")
+```
+
 They are run before each release.

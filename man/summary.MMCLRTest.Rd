@@ -19,4 +19,7 @@ The \code{MMCLRTest} object is returned invisibly.
 \description{
 This is a method for the function \code{summary()} for objects of the class \code{MMCLRTest}.
 }
+\details{
+After the two fitted models and the test, the summary prints the box of the nuisance parameters over which the p-value was maximized (\code{theta_low}, \code{theta_upp}) and the point of the box at which it is largest (\code{theta_h0}).
+}
 \keyword{internal}
