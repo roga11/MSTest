@@ -9,6 +9,12 @@
   length is an error that names the setting.
 * Two error messages of `MMC_bounds()` were reworded (a value requested in
   `box_include` that a limit excludes; a box that does not reach the boundary).
+* The Markov-switching model functions (`HMmdl`, `MSARmdl`, `MSARXmdl`,
+  `MSVARmdl`, `MSVARXmdl`) now require `use_diff_init` and `maxit_converge` to
+  each be one finite whole number of at least 1. `maxit_converge = NULL` used
+  to stop with an error that named no setting, and a value such as `2.5` was
+  silently read as `2`. `use_diff_init_sim` in the testing functions is
+  checked the same way.
 
 # MSTest 0.1.9.9020
 

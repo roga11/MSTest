@@ -2577,6 +2577,17 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   m
 }
 
+# A setting that counts something (starting values, attempts per starting
+# value): one finite whole number of at least 1. Anything else (NULL, Inf, NA,
+# 2.5, text, TRUE, several values) is an error naming the setting, raised before
+# any estimation; such values otherwise fail inside the starting-value loop
+# with an error that names no setting, or are silently read as another number.
+.validate_count <- function(x, nm, fn_name){
+  ok <- is.numeric(x) && (length(x) == 1L) && is.finite(x) && (x >= 1) && (x == round(x))
+  if (!ok) stop(fn_name, ": '", nm, "' must be a single whole number >= 1.", call. = FALSE)
+  invisible(NULL)
+}
+
 # When the null control carries a stationarity margin and the alternative
 # control is silent about it, the alternative inherits the same margin: the
 # statistic is a constrained-likelihood ratio only if both fits obey the same

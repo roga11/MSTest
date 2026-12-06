@@ -287,10 +287,13 @@ estimMdl <- function(Y, p, q, k, Z = NULL, control = list()){
 # Model controls for the fits of the simulated samples: the controls of the
 # observed fits, with 'use_diff_init_sim' starting values if given, and the
 # same warm-start rule as on the observed side.
-.sim_fit_controls <- function(con, k0){
+.sim_fit_controls <- function(con, k0, fn_name){
   mdl_h0_null_cont <- con$mdl_h0_control
   mdl_h1_null_cont <- con$mdl_h1_control
   if (is.null(con$use_diff_init_sim)==FALSE){
+    # Checked here, by name: inside the simulation a value the model functions
+    # reject would make every simulated fit fail without saying why.
+    .validate_count(con$use_diff_init_sim, "use_diff_init_sim", fn_name)
     # k0 = 1 nulls are linear models fitted in closed form and do not take
     # 'use_diff_init'; passing it there would warn once per simulated draw.
     if (k0>1) mdl_h0_null_cont$use_diff_init <- con$use_diff_init_sim
@@ -450,7 +453,7 @@ LMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   # observations as the observed one (see .sim_null_model()), and its fits
   # receive the regressor rows of all dates.
   mdl_sim <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]])
-  sim_con <- .sim_fit_controls(con, k0)
+  sim_con <- .sim_fit_controls(con, k0, "LMCLRTest")
   mdl_h0_null_cont <- sim_con$h0
   mdl_h1_null_cont <- sim_con$h1
   # ----- Pre-draw innovations for reproducibility when mc_seed is set
@@ -856,7 +859,7 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
   theta_low_search <- sv$lower
   theta_upp_search <- sv$upper
   # ----- Model controls for the fits of the simulated samples
-  sim_con <- .sim_fit_controls(con, k0)
+  sim_con <- .sim_fit_controls(con, k0, "MMCLRTest")
   mdl_h0_null_cont <- sim_con$h0
   mdl_h1_null_cont <- sim_con$h1
   # ----- Model used for simulation: samples of the same length as the observed

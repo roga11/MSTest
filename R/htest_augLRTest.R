@@ -139,7 +139,7 @@
   # boundary test starts every regime path in the first regime, the least
   # persistent one after the ordering above.
   mdl_sim_0 <- .sim_null_model(mdl_h0, Z, con[["Z_burnin"]], first_regime = (kind != "urfix"))
-  sim_con <- .sim_fit_controls(con, k0)
+  sim_con <- .sim_fit_controls(con, k0, fn_name)
   mdl_h0_null_cont <- sim_con$h0
   mdl_h1_null_cont <- sim_con$h1
   if (con$workers > 0 && con$workers > con$N){

@@ -1331,8 +1331,8 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   con$Z = Z
   # ---------- Optimization options
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
-  if (!isTRUE(con$use_diff_init >= 1)) stop("'use_diff_init' must be an integer >= 1.")
-  if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
+  .validate_count(con[["use_diff_init"]], "use_diff_init", "HMmdl")
+  .validate_count(con[["maxit_converge"]], "maxit_converge", "HMmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
   # ---------- Estimate linear model to use for initial values & transformed series
@@ -1681,8 +1681,8 @@ MSARmdl <- function(Y, p, k, control = list()){
   }
   # ---------- Optimization options
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
-  if (!isTRUE(con$use_diff_init >= 1)) stop("'use_diff_init' must be an integer >= 1.")
-  if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
+  .validate_count(con[["use_diff_init"]], "use_diff_init", "MSARmdl")
+  .validate_count(con[["maxit_converge"]], "maxit_converge", "MSARmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
   # ---------- Estimate linear model to use for initial values & transformed series
@@ -2004,8 +2004,8 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   con$Z = Z
   # ---------- Optimization options
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
-  if (!isTRUE(con$use_diff_init >= 1)) stop("'use_diff_init' must be an integer >= 1.")
-  if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
+  .validate_count(con[["use_diff_init"]], "use_diff_init", "MSARXmdl")
+  .validate_count(con[["maxit_converge"]], "maxit_converge", "MSARXmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
   # ---------- Estimate linear model to use for initial values & transformed series
@@ -2318,8 +2318,8 @@ MSVARmdl <- function(Y, p, k, control = list()){
   }
   # ---------- Optimization options
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
-  if (!isTRUE(con$use_diff_init >= 1)) stop("'use_diff_init' must be an integer >= 1.")
-  if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
+  .validate_count(con[["use_diff_init"]], "use_diff_init", "MSVARmdl")
+  .validate_count(con[["maxit_converge"]], "maxit_converge", "MSVARmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
   # ---------- Estimate linear model to use for initial values & transformed series
@@ -2638,8 +2638,8 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   con$Z = Z
   # ---------- Optimization options
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
-  if (!isTRUE(con$use_diff_init >= 1)) stop("'use_diff_init' must be an integer >= 1.")
-  if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
+  .validate_count(con[["use_diff_init"]], "use_diff_init", "MSVARXmdl")
+  .validate_count(con[["maxit_converge"]], "maxit_converge", "MSVARXmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
   # ---------- Estimate linear model to use for initial values & transformed series
