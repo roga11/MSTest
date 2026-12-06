@@ -1691,21 +1691,16 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   if (isTRUE(mdl_in$mle_variance_constraint >= 0) && is.null(mdl_in$sigma)) {
     stop("mdl_in$sigma (one-regime fit covariance) is required when mle_variance_constraint >= 0.")
   }
-  # ----- Define function environment
-  HMmdl_mle_env <- rlang::env()
-  # set environment variables
-  HMmdl_mle_env$mdl_in <- mdl_in
-  HMmdl_mle_env$k <- k
-  HMmdl_mle_env$q <- mdl_in$q
-  HMmdl_mle_env$msmu <- mdl_in$msmu
-  HMmdl_mle_env$msvar <- mdl_in$msvar
-  HMmdl_mle_env$var_k1 <- mdl_in$sigma
-  HMmdl_mle_env$betaZ <- mdl_in$betaZ
-  HMmdl_mle_env$mle_variance_constraint <- mdl_in$mle_variance_constraint
+  # ----- Quantities read by the constraint functions below (with the arguments
+  # k and mdl_in)
+  q <- mdl_in$q
+  msmu <- mdl_in$msmu
+  msvar <- mdl_in$msvar
+  var_k1 <- mdl_in$sigma
+  betaZ <- mdl_in$betaZ
+  mle_variance_constraint <- mdl_in$mle_variance_constraint
   # ----------- HMmdl_mle equality constraint functions
   loglik_const_eq_HMmdl <- function(theta){
-    # ----- Load equality constraint parameters
-    k <- get("k", envir = HMmdl_mle_env)
     # ----- constraint
     P = matrix(theta[(length(theta)-k*k+1):(length(theta))],k,k)
     constraint = colSums(P)-1
@@ -1713,14 +1708,6 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   # ---------- HMmdl_mle inequality constraint functions
   loglik_const_ineq_HMmdl <- function(theta){
-    # ----- Load inequality constraint parameters
-    k <- get("k", envir = HMmdl_mle_env)
-    q <- get("q", envir = HMmdl_mle_env)
-    msmu <- get("msmu", envir = HMmdl_mle_env)
-    msvar <- get("msvar", envir = HMmdl_mle_env)
-    var_k1 <- get("var_k1", envir = HMmdl_mle_env)
-    betaZ <- get("betaZ", envir = HMmdl_mle_env)
-    mle_variance_constraint <- get("mle_variance_constraint", envir = HMmdl_mle_env)
     # ----- constraint
     # transition probabilities
     Pvec <- theta[(length(theta)-k*k+1):(length(theta))]
@@ -1779,22 +1766,18 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   if (isTRUE(mdl_in$mle_variance_constraint >= 0) && is.null(mdl_in$sigma)) {
     stop("mdl_in$sigma (one-regime fit covariance) is required when mle_variance_constraint >= 0.")
   }
-  # ----- Define function environment
-  MSARmdl_mle_env         <- rlang::env()
-  # set environment variables
-  MSARmdl_mle_env$p       <- mdl_in$p
-  MSARmdl_mle_env$k       <- k
-  MSARmdl_mle_env$msmu    <- mdl_in$msmu
-  MSARmdl_mle_env$msvar   <- mdl_in$msvar
-  MSARmdl_mle_env$var_k1  <- mdl_in$sigma
-  MSARmdl_mle_env$betaZ   <- mdl_in$betaZ
-  MSARmdl_mle_env$mle_stationary_constraint <- mdl_in$mle_stationary_constraint
-  MSARmdl_mle_env$mle_variance_constraint   <- mdl_in$mle_variance_constraint
-  MSARmdl_mle_env$phi_margin                <- if (isTRUE(mdl_in$phi_margin > 0)) mdl_in$phi_margin else 0
+  # ----- Quantities read by the constraint functions below (with the arguments
+  # k and mdl_in) and by the margin projection after the optimization
+  p <- mdl_in$p
+  msmu <- mdl_in$msmu
+  msvar <- mdl_in$msvar
+  var_k1 <- mdl_in$sigma
+  betaZ <- mdl_in$betaZ
+  mle_stationary_constraint <- mdl_in$mle_stationary_constraint
+  mle_variance_constraint <- mdl_in$mle_variance_constraint
+  phi_margin <- if (isTRUE(mdl_in$phi_margin > 0)) mdl_in$phi_margin else 0
   # ----------- MSARmdl_mle equality constraint functions
   loglik_const_eq_MSARmdl <- function(theta){
-    # ----- Load equality constraint parameters
-    k <- get("k", envir = MSARmdl_mle_env)
     # ----- constraint
     P <- matrix(theta[(length(theta)-k*k+1):(length(theta))],k,k)
     constraint <- colSums(P)-1
@@ -1802,16 +1785,6 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   # ---------- MSARmdl_mle inequality constraint functions
   loglik_const_ineq_MSARmdl <- function(theta){
-    # ----- Load inequality constraint parameters
-    p       <- get("p", envir = MSARmdl_mle_env)
-    k       <- get("k", envir = MSARmdl_mle_env)
-    msmu    <- get("msmu", envir = MSARmdl_mle_env)
-    msvar   <- get("msvar", envir = MSARmdl_mle_env)
-    var_k1  <- get("var_k1", envir = MSARmdl_mle_env)
-    betaZ   <- get("betaZ", envir = MSARmdl_mle_env)
-    mle_stationary_constraint <- get("mle_stationary_constraint", envir = MSARmdl_mle_env)
-    mle_variance_constraint   <- get("mle_variance_constraint", envir = MSARmdl_mle_env)
-    phi_margin                <- get("phi_margin", envir = MSARmdl_mle_env)
     # ----- constraint
     # transition probabilities
     Pvec <- theta[(length(theta)-k*k+1):(length(theta))]
@@ -1846,8 +1819,6 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   
   loglike_wrapper <- function(theta) {
-    k <- get("k", envir = MSARmdl_mle_env)
-    mdl_in <- get("mdl_in", envir = MSARmdl_mle_env)
     if (length(mdl_in$betaZ)>0){
       logLike_MSARXmdl_min(theta, mdl_in, k) 
     }else{
@@ -1864,12 +1835,11 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   # project the autoregressive block onto it (exact clip at p = 1, root
   # scaling otherwise) so the returned fit obeys the documented bound
   # literally. Conditional, so fits inside the margin are untouched.
-  phi_margin_use <- get("phi_margin", envir = MSARmdl_mle_env)
-  if (phi_margin_use > 0 && mdl_in$p > 0){
+  if (phi_margin > 0 && mdl_in$p > 0){
     n_p <- 2 + mdl_in$msmu*(k-1)
     phi_blk <- n_p:(n_p + mdl_in$p - 1)
-    if (all(is.finite(par_use[phi_blk])) && .phi_companion_radius(par_use[phi_blk]) > 1 - phi_margin_use){
-      par_use[phi_blk] <- as.numeric(phi_margin_project_cpp(par_use[phi_blk], phi_margin_use))
+    if (all(is.finite(par_use[phi_blk])) && .phi_companion_radius(par_use[phi_blk]) > 1 - phi_margin){
+      par_use[phi_blk] <- as.numeric(phi_margin_project_cpp(par_use[phi_blk], phi_margin))
     }
   }
   if (length(mdl_in$betaZ)>0){
@@ -1910,23 +1880,18 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   if (isTRUE(mdl_in$mle_variance_constraint >= 0) && is.null(mdl_in$sigma)) {
     stop("mdl_in$sigma (one-regime fit covariance) is required when mle_variance_constraint >= 0.")
   }
-  # ---------- Define function environment
-  MSVARmdl_mle_env <- rlang::env()
-  # set environment variables
-  MSVARmdl_mle_env$mdl_in <- mdl_in
-  MSVARmdl_mle_env$p <- mdl_in$p
-  MSVARmdl_mle_env$k <- k
-  MSVARmdl_mle_env$q <- mdl_in$q
-  MSVARmdl_mle_env$msmu <- mdl_in$msmu
-  MSVARmdl_mle_env$msvar <- mdl_in$msvar
-  MSVARmdl_mle_env$betaZ   <- mdl_in$betaZ
-  MSVARmdl_mle_env$mle_stationary_constraint <- mdl_in$mle_stationary_constraint
-  MSVARmdl_mle_env$mle_variance_constraint <- mdl_in$mle_variance_constraint
-  MSVARmdl_mle_env$var_k1 <- mdl_in$sigma
+  # ----- Quantities read by the constraint functions below (with the arguments
+  # k and mdl_in)
+  p <- mdl_in$p
+  q <- mdl_in$q
+  msmu <- mdl_in$msmu
+  msvar <- mdl_in$msvar
+  betaZ <- mdl_in$betaZ
+  mle_stationary_constraint <- mdl_in$mle_stationary_constraint
+  mle_variance_constraint <- mdl_in$mle_variance_constraint
+  var_k1 <- mdl_in$sigma
   # ---------- MSVARmdl_mle equality constraint functions
   loglik_const_eq_MSVARmdl <- function(theta){
-    # ----- Load equality constraint parameters
-    k <- get("k", envir = MSVARmdl_mle_env)
     # ----- constraint
     P <- matrix(theta[(length(theta)-k*k+1):(length(theta))],k,k)
     constraint <- colSums(P)-1
@@ -1934,16 +1899,6 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   # ---------- MSVARmdl_mle inequality constraint functions
   loglik_const_ineq_MSVARmdl <- function(theta){
-    # ----- Load inequality constraint parameters
-    p <- get("p", envir = MSVARmdl_mle_env)
-    k <- get("k", envir = MSVARmdl_mle_env)
-    q <- get("q", envir = MSVARmdl_mle_env)
-    msmu <- get("msmu", envir = MSVARmdl_mle_env)
-    msvar <- get("msvar", envir = MSVARmdl_mle_env)
-    betaZ   <- get("betaZ", envir = MSVARmdl_mle_env)
-    mle_stationary_constraint <- get("mle_stationary_constraint", envir = MSVARmdl_mle_env)
-    mle_variance_constraint <- get("mle_variance_constraint", envir = MSVARmdl_mle_env)
-    var_k1 <- get("var_k1", envir = MSVARmdl_mle_env)
     Nsig <- (q*(q+1))/2
     phi_len <- q*p*q
     # ----- constraint 
@@ -1975,8 +1930,6 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
   }
   # Wrapper for log-likelihood with additional arguments
   loglike_wrapper <- function(theta) {
-    k <- get("k", envir = MSVARmdl_mle_env)
-    mdl_in <- get("mdl_in", envir = MSVARmdl_mle_env)
     if (length(mdl_in$betaZ)>0){
       logLike_MSVARXmdl_min(theta, mdl_in, k) 
     }else{

@@ -23,7 +23,6 @@ URL: https://github.com/roga11/MSTest
 BugReports: https://github.com/roga11/MSTest/issues
 Imports:
   stats,
-  rlang,
   nloptr,
   Rcpp (>= 1.0.1),
   numDeriv,
