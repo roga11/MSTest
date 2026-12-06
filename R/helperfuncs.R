@@ -1590,6 +1590,85 @@ interMSVARmdl <- function(mdl){
   par
 }
 
+# The maximum likelihood step shared by HMmdl_mle(), MSARmdl_mle() and
+# MSVARmdl_mle().
+# Arguments, the first three being functions of the parameter vector:
+#   fn   minus the log-likelihood;
+#   hin  the inequality constraints: a vector whose entries must all be at most
+#        0 (the convention of nloptr::slsqp with deprecatedBehavior = FALSE);
+#   heq  the equality constraints: a vector that must equal 0 (the column sums
+#        of the transition matrix minus 1);
+#   cls  the model class named in the warnings.
+# It reads P_bound, q, msvar and sigma_con from 'mdl_in', and maxit, thtol,
+# mle_theta_low and mle_theta_upp from 'optim_options'.
+# Steps: the limits of the search (the user's limits and the transition-
+# probability bound); the starting value moved inside them; the optimizer; its
+# result is kept if it converged, or if it is finite, satisfies the constraints
+# and improves on the starting value, and otherwise the starting value (as
+# moved inside the limits) is kept; the transition block is made a matrix with
+# entries in [0, 1] and columns summing to 1; entries that the optimizer left
+# at a transition or variance bound, up to its tolerance, are set to the bound.
+# Returns 'par', the parameter vector kept, and 'res', the output of the
+# optimizer. Its warnings carry the call of the routine that called it
+# (sys.call(-1L)), so it must be called directly by that routine.
+.mle_solve <- function(theta_0, mdl_in, k, optim_options, fn, hin, heq, cls){
+  # Transition-probability bound (control transition_constraint): lower limits
+  # on the transition entries, combined with any user-supplied box; with no
+  # bound the user's limits are passed on unchanged. The starting values are
+  # then moved into the box (nothing changes when there are no limits).
+  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
+  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
+  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
+  # slsqp minimizes minus the log-likelihood under the constraints above
+  res <- nloptr::slsqp(x0 = theta_0,
+                       fn = fn,
+                       gr = NULL,
+                       lower = bx$lo,
+                       upper = bx$up,
+                       hin = hin,
+                       heq = heq,
+                       nl.info = FALSE,
+                       control = list(maxeval = optim_options$maxit, xtol_rel = optim_options$thtol),
+                       deprecatedBehavior = FALSE)
+  ok <- isTRUE(res$convergence > 0) && all(is.finite(res$par))
+  if (!ok && all(is.finite(res$par))) {
+    # slsqp reported failure but returned a finite iterate (e.g. NLOPT_ROUNDOFF_LIMITED):
+    # keep it only if it improves on the starting value (objective is -logLike).
+    v_res <- suppressWarnings(tryCatch(fn(res$par), error=function(e) Inf))
+    v_0   <- suppressWarnings(tryCatch(fn(theta_0), error=function(e) Inf))
+    feas  <- all(hin(res$par) <= 1e-8) &&
+             all(abs(heq(res$par)) <= 1e-6)
+    if (is.finite(v_res) && v_res < v_0 && feas) ok <- TRUE
+  }
+  if (!ok) {
+    warning(simpleWarning(paste0(cls, " MLE optimization failed (convergence=", res$convergence,
+                                 "). Using initial values."), call = sys.call(-1L)))
+    par_use <- theta_0
+  } else {
+    par_use <- res$par
+    if (!isTRUE(res$convergence > 0)) {
+      warning(simpleWarning(paste0(cls, " MLE optimization reported failure (convergence=", res$convergence,
+                                   ") but its iterate improves on the starting value; keeping it."),
+                            call = sys.call(-1L)))
+    }
+  }
+  # keep the transition block a valid column-stochastic matrix (slsqp honors its
+  # constraints only to tolerance); conditional, so clean fits are untouched
+  npar_use <- length(par_use); Pblk <- (npar_use - k*k + 1):npar_use
+  Pm <- matrix(par_use[Pblk], k, k)
+  if (any(Pm < 0) || any(Pm > 1) || any(abs(colSums(Pm) - 1) > 1e-8)) {
+    Pm[Pm < 0] <- 0; Pm[Pm > 1] <- 1
+    cs <- colSums(Pm); cs[cs <= 0] <- 1
+    par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
+  }
+  # with a transition bound, entries the optimizer left at the bound (to its
+  # tolerance) are set exactly to it
+  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
+  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
+                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
+  list(par = par_use, res = res)
+}
+
 #' @title Hidden Markov model maximum likelihood estimation
 #'
 #' @description This function computes estimate a Hidden Markov model using MLE.
@@ -1664,58 +1743,11 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     return(-ineq_constraint)
   }
   loglike_wrapper <- function(theta) logLike_HMmdl_min(theta, mdl_in, k)
-  # Transition-probability bound (control transition_constraint): lower limits
-  # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged. The starting values are
-  # then moved into the box (nothing changes when there are no limits).
-  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
-  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
-  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # slsqp minimizes minus the log-likelihood under the constraints above
-  res <- nloptr::slsqp(x0 = theta_0,
-                       fn = loglike_wrapper,
-                       gr = NULL,
-                       lower = bx$lo,
-                       upper = bx$up,
-                       hin = loglik_const_ineq_HMmdl,
-                       heq = loglik_const_eq_HMmdl,
-                       nl.info = FALSE,
-                       control = list(maxeval = optim_options$maxit, xtol_rel = optim_options$thtol),
-                       deprecatedBehavior = FALSE) 
-  ok <- isTRUE(res$convergence > 0) && all(is.finite(res$par))
-  if (!ok && all(is.finite(res$par))) {
-    # slsqp reported failure but returned a finite iterate (e.g. NLOPT_ROUNDOFF_LIMITED):
-    # keep it only if it improves on the starting value (objective is -logLike).
-    v_res <- suppressWarnings(tryCatch(loglike_wrapper(res$par), error=function(e) Inf))
-    v_0   <- suppressWarnings(tryCatch(loglike_wrapper(theta_0), error=function(e) Inf))
-    feas  <- all(loglik_const_ineq_HMmdl(res$par) <= 1e-8) &&
-             all(abs(loglik_const_eq_HMmdl(res$par)) <= 1e-6)
-    if (is.finite(v_res) && v_res < v_0 && feas) ok <- TRUE
-  }
-  if (!ok) {
-    warning("HMmdl MLE optimization failed (convergence=", res$convergence, "). Using initial values.")
-    par_use <- theta_0
-  } else {
-    par_use <- res$par
-    if (!isTRUE(res$convergence > 0)) {
-      warning("HMmdl MLE optimization reported failure (convergence=", res$convergence,
-              ") but its iterate improves on the starting value; keeping it.")
-    }
-  }
-  # keep the transition block a valid column-stochastic matrix (slsqp honors its
-  # constraints only to tolerance); conditional, so clean fits are untouched
-  npar_use <- length(par_use); Pblk <- (npar_use - k*k + 1):npar_use
-  Pm <- matrix(par_use[Pblk], k, k)
-  if (any(Pm < 0) || any(Pm > 1) || any(abs(colSums(Pm) - 1) > 1e-8)) {
-    Pm[Pm < 0] <- 0; Pm[Pm > 1] <- 1
-    cs <- colSums(Pm); cs[cs <= 0] <- 1
-    par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
-  }
-  # with a transition bound, entries the optimizer left at the bound (to its
-  # tolerance) are set exactly to it
-  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
-  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
-                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
+  # ----- Maximize the likelihood under these constraints (see .mle_solve())
+  sol <- .mle_solve(theta_0, mdl_in, k, optim_options, loglike_wrapper,
+                    loglik_const_ineq_HMmdl, loglik_const_eq_HMmdl, "HMmdl")
+  par_use <- sol$par
+  res <- sol$res
   output <- tryCatch(ExpectationM_HMmdl(par_use, mdl_in, k), error=function(e) NULL)
   if (is.null(output)) return(NULL)
   output$iterations <- res$iter
@@ -1822,58 +1854,11 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       logLike_MSARmdl_min(theta, mdl_in, k)
     }
   }
-  # Transition-probability bound (control transition_constraint): lower limits
-  # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged. The starting values are
-  # then moved into the box (nothing changes when there are no limits).
-  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
-  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
-  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # slsqp minimizes minus the log-likelihood under the constraints above
-  res <- nloptr::slsqp(x0 = theta_0,
-                       fn = loglike_wrapper,
-                       gr = NULL,
-                       lower = bx$lo,
-                       upper = bx$up,
-                       hin = loglik_const_ineq_MSARmdl,
-                       heq = loglik_const_eq_MSARmdl,
-                       nl.info = FALSE,
-                       control = list(maxeval = optim_options$maxit, xtol_rel = optim_options$thtol),
-                       deprecatedBehavior = FALSE) 
-  ok <- isTRUE(res$convergence > 0) && all(is.finite(res$par))
-  if (!ok && all(is.finite(res$par))) {
-    # slsqp reported failure but returned a finite iterate (e.g. NLOPT_ROUNDOFF_LIMITED):
-    # keep it only if it improves on the starting value (objective is -logLike).
-    v_res <- suppressWarnings(tryCatch(loglike_wrapper(res$par), error=function(e) Inf))
-    v_0   <- suppressWarnings(tryCatch(loglike_wrapper(theta_0), error=function(e) Inf))
-    feas  <- all(loglik_const_ineq_MSARmdl(res$par) <= 1e-8) &&
-             all(abs(loglik_const_eq_MSARmdl(res$par)) <= 1e-6)
-    if (is.finite(v_res) && v_res < v_0 && feas) ok <- TRUE
-  }
-  if (!ok) {
-    warning("MSARmdl MLE optimization failed (convergence=", res$convergence, "). Using initial values.")
-    par_use <- theta_0
-  } else {
-    par_use <- res$par
-    if (!isTRUE(res$convergence > 0)) {
-      warning("MSARmdl MLE optimization reported failure (convergence=", res$convergence,
-              ") but its iterate improves on the starting value; keeping it.")
-    }
-  }
-  # keep the transition block a valid column-stochastic matrix (slsqp honors its
-  # constraints only to tolerance); conditional, so clean fits are untouched
-  npar_use <- length(par_use); Pblk <- (npar_use - k*k + 1):npar_use
-  Pm <- matrix(par_use[Pblk], k, k)
-  if (any(Pm < 0) || any(Pm > 1) || any(abs(colSums(Pm) - 1) > 1e-8)) {
-    Pm[Pm < 0] <- 0; Pm[Pm > 1] <- 1
-    cs <- colSums(Pm); cs[cs <= 0] <- 1
-    par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
-  }
-  # with a transition bound, entries the optimizer left at the bound (to its
-  # tolerance) are set exactly to it
-  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
-  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
-                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
+  # ----- Maximize the likelihood under these constraints (see .mle_solve())
+  sol <- .mle_solve(theta_0, mdl_in, k, optim_options, loglike_wrapper,
+                    loglik_const_ineq_MSARmdl, loglik_const_eq_MSARmdl, "MSARmdl")
+  par_use <- sol$par
+  res <- sol$res
   # With a stationarity margin, slsqp satisfies the root constraint only to
   # its tolerance, so a binding fit can sit a few 1e-9 outside the margin;
   # project the autoregressive block onto it (exact clip at p = 1, root
@@ -1998,58 +1983,11 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
       logLike_MSVARmdl_min(theta, mdl_in, k)
     }
   }
-  # Transition-probability bound (control transition_constraint): lower limits
-  # on the transition entries, combined with any user-supplied box; with no
-  # bound the user's limits are passed on unchanged. The starting values are
-  # then moved into the box (nothing changes when there are no limits).
-  P_eps <- if (isTRUE(mdl_in$P_bound > 0)) mdl_in$P_bound else 0
-  bx <- .mle_P_bound_box(length(theta_0), optim_options$mle_theta_low, optim_options$mle_theta_upp, k, P_eps)
-  theta_0 <- .mle_project_start(theta_0, bx$lo, bx$up, k)
-  # slsqp minimizes minus the log-likelihood under the constraints above
-  res <- nloptr::slsqp(x0 = theta_0,
-                       fn = loglike_wrapper,
-                       gr = NULL,
-                       lower = bx$lo,
-                       upper = bx$up,
-                       hin = loglik_const_ineq_MSVARmdl,
-                       heq = loglik_const_eq_MSVARmdl,
-                       nl.info = FALSE,
-                       control = list(maxeval = optim_options$maxit, xtol_rel = optim_options$thtol),
-                       deprecatedBehavior = FALSE) 
-  ok <- isTRUE(res$convergence > 0) && all(is.finite(res$par))
-  if (!ok && all(is.finite(res$par))) {
-    # slsqp reported failure but returned a finite iterate (e.g. NLOPT_ROUNDOFF_LIMITED):
-    # keep it only if it improves on the starting value (objective is -logLike).
-    v_res <- suppressWarnings(tryCatch(loglike_wrapper(res$par), error=function(e) Inf))
-    v_0   <- suppressWarnings(tryCatch(loglike_wrapper(theta_0), error=function(e) Inf))
-    feas  <- all(loglik_const_ineq_MSVARmdl(res$par) <= 1e-8) &&
-             all(abs(loglik_const_eq_MSVARmdl(res$par)) <= 1e-6)
-    if (is.finite(v_res) && v_res < v_0 && feas) ok <- TRUE
-  }
-  if (!ok) {
-    warning("MSVARmdl MLE optimization failed (convergence=", res$convergence, "). Using initial values.")
-    par_use <- theta_0
-  } else {
-    par_use <- res$par
-    if (!isTRUE(res$convergence > 0)) {
-      warning("MSVARmdl MLE optimization reported failure (convergence=", res$convergence,
-              ") but its iterate improves on the starting value; keeping it.")
-    }
-  }
-  # keep the transition block a valid column-stochastic matrix (slsqp honors its
-  # constraints only to tolerance); conditional, so clean fits are untouched
-  npar_use <- length(par_use); Pblk <- (npar_use - k*k + 1):npar_use
-  Pm <- matrix(par_use[Pblk], k, k)
-  if (any(Pm < 0) || any(Pm > 1) || any(abs(colSums(Pm) - 1) > 1e-8)) {
-    Pm[Pm < 0] <- 0; Pm[Pm > 1] <- 1
-    cs <- colSums(Pm); cs[cs <= 0] <- 1
-    par_use[Pblk] <- as.numeric(sweep(Pm, 2, cs, "/"))
-  }
-  # with a transition bound, entries the optimizer left at the bound (to its
-  # tolerance) are set exactly to it
-  if (P_eps > 0) par_use[Pblk] <- .mle_snap_P_bound(par_use[Pblk], k, P_eps)
-  par_use <- .mle_snap_var_bound(par_use, k, if (is.null(mdl_in$q)) 1L else as.integer(mdl_in$q),
-                                 isTRUE(mdl_in$msvar), mdl_in$sigma_con)
+  # ----- Maximize the likelihood under these constraints (see .mle_solve())
+  sol <- .mle_solve(theta_0, mdl_in, k, optim_options, loglike_wrapper,
+                    loglik_const_ineq_MSVARmdl, loglik_const_eq_MSVARmdl, "MSVARmdl")
+  par_use <- sol$par
+  res <- sol$res
   if (length(mdl_in$betaZ)>0){
     output <- tryCatch(ExpectationM_MSVARXmdl(par_use, mdl_in, k), error=function(e) NULL)
   }else{
