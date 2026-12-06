@@ -5,12 +5,12 @@ using namespace Rcpp;
 // ==============================================================================
 // Autoregressive moment grid and extended transition matrix (C++ ports)
 // ==============================================================================
-// C++ ports of the R helpers argrid_MSARmdl, argrid_MSVARmdl, and arP, called
-// directly from the estimation code (the R versions remain the exported public
-// API and the reference implementations for the identity tests). The grid is a
-// base-k digit expansion of the extended state: digit j of 0-indexed state xn
-// is (xn / k^j) % k, with digit 0 = the date-t regime; R's expand.grid orders
-// states with its first column varying fastest, the same convention.
+// C++ versions of the R functions argrid_MSARmdl, argrid_MSVARmdl and arP, called
+// directly from the estimation code; the R versions are exported as well, and the tests
+// check that both give identical results. The grid is a base-k digit expansion of the
+// extended state: digit j of 0-indexed state xn is (xn / k^j) % k, with digit 0 = the
+// date-t regime; R's expand.grid orders states with its first column varying fastest,
+// the same convention.
 
 //' @title Autoregressive moment grid (C++)
 //'

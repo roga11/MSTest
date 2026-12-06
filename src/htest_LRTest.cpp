@@ -111,7 +111,7 @@ List mdledit(List mdl_h0, arma::vec theta_h0, int p, int q, int k0, bool exog){
     arma::vec theta_x_h0 = theta_h0.elem(find(theta_x_ind_h0));
     mdl_h0_tmp["betaZ"] = reshape(theta_x_h0,qz,q);;
   }
-  // edit simulation list params with values from theta_0
+  // Set the fields the simulators read (mu, sigma, stdev, phi) from theta_h0
   if (q==1){
     if (k0==1){
       mdl_h0_tmp["mu"] = theta_mu_h0;
@@ -191,8 +191,9 @@ List mdledit(List mdl_h0, arma::vec theta_h0, int p, int q, int k0, bool exog){
       mdl_h0_tmp["phi"] = phi_h0;
     } 
   }
-  // Transition matrix: the candidate's P block (the last k0*k0 entries of theta,
-  // column-major) is what the simulators read from the named field.
+  // Transition matrix: the simulators read the fields P and pinf, so both are set from
+  // the candidate's transition probabilities (the theta entries flagged by
+  // theta_P_ind, column-major).
   if (k0>1){
     arma::vec theta_P_ind_h0 = mdl_h0["theta_P_ind"];
     arma::vec theta_P_h0 = theta_h0.elem(find(theta_P_ind_h0));
@@ -251,7 +252,7 @@ double compu_tstat(arma::vec theta_h0, List mdl_h0, double LT_h1, int p, int q, 
       logL0 = logLike_VARXmdl(theta_h0, mdl_h0);  
     }
   }else if ((k0>1) & (q>1) & (p>0)){
-    // MSARmdl under null & alternative hypothesis
+    // MSVARmdl under null & alternative hypothesis
     if (exog==FALSE){
       logL0 = logLike_MSVARmdl(theta_h0, mdl_h0, k0);  
     }else{
@@ -304,17 +305,13 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
                        Rcpp::Nullable<arma::mat> Z, List mdl_h0_control, List mdl_h1_control,
                        Rcpp::Nullable<List> predrawn_eps = R_NilValue,
                        Rcpp::Nullable<Rcpp::NumericMatrix> predrawn_state_rand = R_NilValue){
-  // ---------- Load R functions
-  // Estimation goes through the quiet wrapper (.estimMdl_quiet: tryCatch to
-  // NULL) rather than estimMdl directly: a failed per-draw fit here means
-  // "skip/retry", but an R error raised through Rcpp::Function would run
-  // every calling handler up the caller's stack before the catch below
-  // absorbs the unwind, so condition-recording callers (testthat, logging
-  // harnesses) would record hundreds of phantom errors per penalized
-  // candidate -- and the swallowed longjump is itself undefined behavior
-  // territory. With the wrapper, failure is an ordinary NULL return: nothing
-  // escapes, and the local throw below reaches the existing catch as a plain
-  // C++ exception.
+  // ---------- R functions
+  // Each fit is made through .estimMdl_quiet, which returns NULL when the fit fails,
+  // rather than through estimMdl. An R error raised inside an Rcpp::Function call would
+  // run the calling handlers of the R caller (for example testthat) before the catch
+  // below absorbs it, so failed draws would be recorded as errors; jumping over C++
+  // frames in that way is also unsafe. With the wrapper a failed fit is a NULL return,
+  // turned below into a C++ exception that the per-draw catch handles.
   Rcpp::Environment mstest = Rcpp::Environment::namespace_env("MSTest");
   Rcpp::Function estimMdl_quiet = mstest[".estimMdl_quiet"];
   // ---------- Define required parameters
@@ -344,13 +341,12 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
   Rcpp::RObject ws_msvar = R_NilValue;
   if (mdl_h1_control_tmp.containsElementNamed("msmu"))  ws_msmu  = mdl_h1_control_tmp["msmu"];
   if (mdl_h1_control_tmp.containsElementNamed("msvar")) ws_msvar = mdl_h1_control_tmp["msvar"];
-  // Minimal control for the one-regime fit used by the H0 linear floor (k0 > 1).
-  // The stationarity margin, when set on the null control, carries into the
-  // floor fit: the floor's nesting rationale needs the floor point feasible in
-  // the constrained space (an unconstrained floor on near-unit-root draws can
-  // exceed the constrained k1 fit, turning the LR >= 0 cap into a systematic
-  // repair instead of a numerical one), and the same rule must hold on the
-  // observed and simulated sides alike.
+  // Control for the one-regime fit used as a floor for the null log-likelihood when
+  // k0 > 1 (see below). A stationarity margin set on the null control applies to this fit
+  // too: it must lie in the same constrained parameter space as the other fits, otherwise
+  // on near unit-root samples its likelihood can exceed that of the constrained
+  // alternative fit and the statistic would be capped at 0 systematically. The observed
+  // statistic is computed by the same rule.
   List mdl_lin_control = List::create(Rcpp::Named("getSE") = false);
   if (mdl_h0_control.containsElementNamed("stationarity_constraint")){
     mdl_lin_control["stationarity_constraint"] = mdl_h0_control["stationarity_constraint"];
@@ -371,15 +367,14 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
       sr_mat = Rcpp::as<arma::mat>(Rcpp::NumericMatrix(predrawn_state_rand));
     }
   }
-  // Clone mdl_h0 ONCE for innovation injection (not per-iteration).
-  // simuMdl clones internally for output, so mdl_h0_sim is never mutated.
+  // Copy mdl_h0 once; each draw writes its pre-drawn innovations into this copy (the
+  // simulators copy their input and do not modify it).
   List mdl_h0_sim;
   if (has_predrawn) {
     mdl_h0_sim = clone(mdl_h0);
   }
-  // One fit through the quiet wrapper; a NULL (failed fit) becomes a local
-  // C++ exception, which the per-draw catch below treats exactly as the old
-  // R-error unwind did -- same control flow, no escaping condition.
+  // One fit through the quiet wrapper; a NULL return (failed fit) is thrown as a C++
+  // exception and caught by the per-draw catch below.
   auto fit_or_throw = [&](arma::mat& y, int kk, List& ctl) -> List {
     Rcpp::RObject fit_obj = estimMdl_quiet(y, p, q, kk, Z, ctl);
     if (fit_obj.isNULL()) throw std::runtime_error("estimation failed");
@@ -393,9 +388,9 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
   int total_na = 0;
   int xn = 0;  // valid draw counter
   int b = 0;   // buffer index (pre-drawn mode)
-  // ---------- Pre-drawn mode: buffer loop (matches wARMASVp pattern)
-  // Each innovation used exactly once. Failed draws skip to next buffer slot.
-  // The buffer (1.5*N) IS the retry budget.
+  // ---------- Pre-drawn mode: each pre-drawn innovation set is used at most once; a
+  // failed draw moves to the next set, so the number of sets supplied by the caller
+  // (about 1.5 N) is the retry budget.
   while (has_predrawn && xn < N && b < N_buffer) {
     mdl_h0_sim["eps"] = eps_list[b];
     if (has_predrawn_sr) {
@@ -414,9 +409,10 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
       double l_0 = mdl_h0_tmp["logLike"];
       double l_1 = mdl_h1_tmp["logLike"];
       if (k0 > 1) {
-        // H0 linear floor: the one-regime fit is a feasible point of the null space;
-        // protects the statistic against a poor k0-regime local optimum (applied
-        // identically to the observed statistic in LMCLRTest/MMCLRTest).
+        // Floor: the one-regime fit is a point of the k0-regime null model (all regimes
+        // equal), so the null log-likelihood is at least its value; this guards against
+        // a poor local optimum of the k0-regime fit. The observed statistic uses the
+        // same rule.
         List mdl_lin_tmp = fit_or_throw(y0, 1, mdl_lin_control);
         double l_lin = mdl_lin_tmp["logLike"];
         if (std::isfinite(l_lin) && (l_lin > l_0)) l_0 = l_lin;
@@ -439,13 +435,13 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
       LRT_N(xn) = LRT_i;
       xn++;
     }
-    // Failed: skip to next buffer slot (no retry -- each innovation used once)
+    // Failed draw: move to the next buffer slot; each innovation set is used once.
   }
   if (has_predrawn && xn < N) {
     Rcpp::warning("LR_samp_dist: pre-drawn buffer exhausted at draw %d/%d. Remaining %d draws use fresh randomness.", xn+1, N, N - xn);
   }
-  // ---------- Fresh-draw mode: existing per-draw retry loop (unchanged from original)
-  // Handles: (a) no pre-drawn provided, or (b) buffer exhausted, remaining draws needed
+  // ---------- Fresh-draw mode: up to 200 attempts per draw. Used when no pre-drawn
+  // innovations are given, or for the draws left when the buffer is exhausted.
   for (int xi = xn; xi < N; xi++){
     bool LRT_finite = FALSE;
     int max_retries = 200;
@@ -462,7 +458,7 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
         double l_0 = mdl_h0_tmp["logLike"];
         double l_1 = mdl_h1_tmp["logLike"];
         if (k0 > 1) {
-          // H0 linear floor (see pre-drawn loop above)
+          // Floor at the one-regime fit (see the pre-drawn loop above)
           List mdl_lin_tmp = fit_or_throw(y0, 1, mdl_lin_control);
           double l_lin = mdl_lin_tmp["logLike"];
           if (std::isfinite(l_lin) && (l_lin > l_0)) l_0 = l_lin;
@@ -598,16 +594,15 @@ double MMCLRpval_fun(arma::vec theta_h0, List mdl_h0, int k1, double LRT_0,
       LRN_tmp = LR_samp_dist(mdl_h0_simu, k1, N, burnin, Z, mdl_h0_control, mdl_h1_control,
                               predrawn_eps, predrawn_state_rand);
     }
-    // ----- (Y) Degenerate-candidate guard. LRN_tmp can contain a non-finite entry ONLY if the
-    //       per-draw safety in LR_samp_dist (1.5*N pre-drawn buffer skips + 200 fresh retries) was
-    //       EXHAUSTED for that draw, i.e. this candidate theta_h0 is essentially unsimulable. Any
-    //       non-finite draw therefore flags a degenerate candidate, so we penalize it (repel the
-    //       optimizer) -- EXCEPT the seed theta_hat_0 (= mdl_h0["theta"], the LMC point), which is
-    //       exempted so that sup_theta p(theta) >= p(theta_hat_0) (~ the LMC p-value over the
-    //       surviving draws) is preserved (Dufour 2006). Penalizing on ANY non-finite draw (rather
-    //       than a fraction) keeps every NON-seed candidate on a fixed full-N null distribution or
-    //       penalized -- no variable-denominator p-values across the search. A warning is emitted
-    //       either way so the user can see the issue.
+    // ----- Candidates whose null distribution cannot be simulated. LRN_tmp has a
+    // non-finite entry only if every attempt for that draw failed (the remaining
+    // pre-drawn slots and then 200 fresh attempts in LR_samp_dist), so the candidate is
+    // treated as unsimulable and gets the penalty -lambda, which repels the optimizer.
+    // The exception is the estimate theta_hat_0 = mdl_h0["theta"], the point of the
+    // local Monte Carlo (LMC) test: its p-value is computed over the finite draws, so
+    // that the maximized p-value is not below the LMC p-value (Dufour 2006). Penalizing
+    // any non-finite draw, rather than a share of them, means every other candidate's
+    // p-value uses all N draws. A warning is issued in both cases.
     arma::uvec finite_idx = arma::find_finite(LRN_tmp);
     int n_bad = (int)LRN_tmp.n_elem - (int)finite_idx.n_elem;
     if (n_bad > 0) {

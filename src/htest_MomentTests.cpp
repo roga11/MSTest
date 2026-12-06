@@ -112,18 +112,23 @@ arma::vec combine_stat(arma::mat stats, arma::mat params, std::string type){
   int N = stats.n_rows;
   int nc = stats.n_cols;
   arma::mat Gx(N, nc, arma::fill::zeros);
+  // Gx(i, m): approximate p-value of moment statistic m,
+  // 1 - exp(a + b s) / (1 + exp(a + b s)), with (a, b) the m-th column of params
+  // (see approxDistDL).
   for (int im = 0; im<nc; im++){
     Gx.col(im) = 1 - (exp(params(0,im)+params(1,im)*stats.col(im))/(1+exp(params(0,im)+params(1,im)*stats.col(im))));
   }
   arma::vec Fx(N, arma::fill::zeros);
   if (type=="min"){
-    // MC p-value using Tippett (1931) &  Wilkinson (1951) combination method. 
+    // Combined statistic: one minus the smallest of the four approximate p-values
+    // (Tippett 1931; Wilkinson 1951).
     for (int isim = 0; isim<N; isim++){
       Fx(isim) = 1 - min(Gx.row(isim));
     }
   }
   if (type=="prod"){
-    // MC p-value using Fisher (1932) &  Pearson (1933) combination method. 
+    // Combined statistic: one minus the product of the four approximate p-values
+    // (Fisher 1932; Pearson 1933).
     for (int isim = 0; isim<N; isim++){
       Fx(isim) = 1 - prod(Gx.row(isim));
     }
@@ -205,7 +210,7 @@ double DLMMCpval_fun(arma::vec theta, arma::vec y, arma::mat x,
     // Matches the convention in MMCLRpval_fun: pval = -(lambda*...).
     pval = -(lambda*stationary_constraint);
   }else{
-    // If stationary_ind == FALSE OR ineq_constraint == FALSE (i.e. non-stationary process), then pval = -pval
+    // Stationary theta, or no stationarity check: compute the p-value at theta
     // ----- Transform data
     arma::vec z = y - x*theta;
     // ----- Compute test stats
@@ -219,7 +224,7 @@ double DLMMCpval_fun(arma::vec theta, arma::vec y, arma::mat x,
     }else{
       Rcerr << "type must be: 'min' or 'prod'.\n";
     }
-    // ----- Get individual moment p-values 
+    // ----- Monte Carlo p-value of the combined statistic against the simulated ones
     pval = MCpval(F0, sim_stats, "geq");
   }
   return(pval);

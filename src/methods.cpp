@@ -150,10 +150,11 @@ arma::vec limP(arma::mat P){
     if (!pinf.is_finite()) {
       pinf.fill(1.0 / nr);
     }
-    // A stationary distribution is nonnegative by definition; the least-squares
-    // solve can return tiny negative entries at boundary/rank-deficient P, which
-    // corrupt the filter/smoother downstream (support monotonicity fails).
-    // Conditional: a no-op (bit-identical) whenever the solution is nonnegative.
+    // A stationary distribution has no negative entries. The least-squares
+    // solution can have tiny negative entries when P has absorbing regimes or is
+    // rank deficient; these would give negative probabilities in the filter and
+    // smoother. They are set to zero and the vector is rescaled to sum to one;
+    // nothing changes when no entry is negative.
     if (pinf.min() < 0.0) {
       pinf = arma::clamp(pinf, 0.0, arma::datum::inf);
       double s = arma::accu(pinf);
@@ -170,10 +171,12 @@ arma::vec limP(arma::mat P){
 // testing functions set them; a model list without them is simulated with the
 // defaults described here.
 //
-// sim_init_regime: "first" starts the regime path in the first regime (used by
-//   the boundary procedures, where the first regime is the least persistent
-//   one). Otherwise the first regime is drawn from the stationary distribution
-//   of the transition matrix.
+// sim_init_regime: "first" starts the chain in the first regime (used by the
+//   boundary procedures, where the first regime is the least persistent one):
+//   the first p positions of an autoregressive simulation are in that regime,
+//   and the first position of a hidden Markov simulation is drawn as a
+//   transition out of it. Otherwise the first regime is drawn from the
+//   stationary distribution of the transition matrix.
 // sim_Z_burnin: "first" holds the regressors at their first value during the
 //   burn-in. Otherwise the regressor term is zero during the burn-in (the
 //   regressors sit at the values they are centred at).
@@ -226,7 +229,9 @@ static arma::ivec sim_init_regimes(int p, const arma::mat& P, const arma::vec& p
 // ==============================================================================
 // O(M) forward prediction: computes P_AR * xi without forming the M×M matrix.
 //
-// Extended state n = i_0 + i_1*k + ... + i_p*k^p where i_j in {0,...,k-1}.
+// Extended state n = i_0 + i_1*k + ... + i_p*k^p, where i_j in {0,...,k-1} is the
+// regime at lag j (i_0 is the current regime) and p is the autoregressive order ar.
+// P(j, i) is the probability of moving from regime i to regime j (columns sum to 1).
 // P_AR(n', n) = P(j_0, j_1) * I[j_1=i_0] * I[j_2=i_1] * ... * I[j_p=i_{p-1}].
 //
 // Identity: [P_AR * xi](n') = P(j_0, j_1) * marginal(base)
@@ -319,8 +324,8 @@ List ts_lagged(arma::mat Y, int p){
 }
 
 // ==============================================================================
-// Autoregressive moment grid and extended transition matrix (C++ ports) —
-// definitions in argrid_ports.cpp; declarations here for the call sites.
+// Means, variances and regime indicators of each extended state, and the extended
+// transition matrix: defined in argrid_ports.cpp, declared here for the calls below.
 List argrid_MSARmdl_cpp(arma::vec mu, arma::vec sig, int k, int ar);
 List argrid_MSVARmdl_cpp(arma::mat mu, List sigma, int k, int ar);
 arma::mat arP_cpp(arma::mat P, int k, int ar);
@@ -344,6 +349,9 @@ arma::mat arP_cpp(arma::mat P, int k, int ar);
 //' @export
 // [[Rcpp::export]]
 List paramList_MSARmdl(arma::vec theta, int p, int k, bool msmu, bool msvar){
+  // Layout of theta: means (k values if msmu, else 1), autoregressive
+  // coefficients (p), variances (k values if msvar, else 1), then vec(P)
+  // (k*k, column by column).
   // ----- Mean for each regime 
   arma::vec mu        = theta.subvec(0, msmu*(k-1));
   // ----- Phi vector
@@ -354,12 +362,13 @@ List paramList_MSARmdl(arma::vec theta, int p, int k, bool msmu, bool msvar){
   arma::mat P         = reshape(theta.subvec(2+msmu*(k-1)+p+msvar*(k-1), 2+msmu*(k-1)+p+msvar*(k-1) + k*k - 1),k, k);
   // Regime limiting probabilities
   arma::vec pinf      = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to p)
   List musig_out      = argrid_MSARmdl_cpp(mu, sig, k, p);
   arma::mat muAR      = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR     = as<arma::mat>(musig_out["sig"]);
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR      = arP_cpp(P, k, p);
   arma::mat pinf_AR   = limP(P_AR);
   // ----- Organize output
@@ -397,6 +406,9 @@ List paramList_MSARmdl(arma::vec theta, int p, int k, bool msmu, bool msvar){
 //' @export
 // [[Rcpp::export]]
 List paramList_MSARXmdl(arma::vec theta, int p, int k, int qz, bool msmu, bool msvar){
+  // Layout of theta: means (k values if msmu, else 1), autoregressive
+  // coefficients (p), regressor coefficients (qz), variances (k values if msvar,
+  // else 1), then vec(P) (k*k, column by column).
   // ----- Mean for each regime 
   arma::vec mu          = theta.subvec(0, msmu*(k-1));
   // ----- Phi vector
@@ -409,12 +421,13 @@ List paramList_MSARXmdl(arma::vec theta, int p, int k, int qz, bool msmu, bool m
   arma::mat P           = reshape(theta.subvec(2+msmu*(k-1)+p+qz+msvar*(k-1), 2+msmu*(k-1)+p+qz+msvar*(k-1) + k*k - 1),k, k);
   // Regime limiting probabilities
   arma::vec pinf        = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to p)
   List musig_out        = argrid_MSARmdl_cpp(mu, sig, k, p);
   arma::mat muAR        = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR       = as<arma::mat>(musig_out["sig"]);
   arma::vec state_ind   = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR        = arP_cpp(P, k, p);
   arma::mat pinf_AR     = limP(P_AR);
   // ----- Organize output
@@ -451,6 +464,9 @@ List paramList_MSARXmdl(arma::vec theta, int p, int k, int qz, bool msmu, bool m
 //' @export
 // [[Rcpp::export]]
 List paramList_MSVARmdl(arma::vec theta, int q, int p, int k, bool msmu, bool msvar){
+  // Layout of theta: means (k*q values if msmu, else q), autoregressive
+  // coefficients (q*q*p, equation by equation), vech of the covariance
+  // (k*q(q+1)/2 values if msvar, else q(q+1)/2), then vec(P) (k*k, column by column).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q+q*msmu*(k-1)-1);
@@ -485,13 +501,13 @@ List paramList_MSVARmdl(arma::vec theta, int q, int p, int k, bool msmu, bool ms
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
   arma::vec pinf = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to p)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, p);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
-  //int M = pow(k, ar+1);
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR = arP_cpp(P, k, p);
   arma::mat pinf_AR = limP(P_AR);
   // ----- Organize output
@@ -528,6 +544,10 @@ List paramList_MSVARmdl(arma::vec theta, int q, int p, int k, bool msmu, bool ms
 //' @export
 // [[Rcpp::export]]
 List paramList_MSVARXmdl(arma::vec theta, int q, int p, int k, int qz, bool msmu, bool msvar){
+  // Layout of theta: means (k*q values if msmu, else q), autoregressive
+  // coefficients (q*q*p, equation by equation), regressor coefficients (qz*q, the
+  // qz x q matrix column by column), vech of the covariance (k*q(q+1)/2 values if
+  // msvar, else q(q+1)/2), then vec(P) (k*k, column by column).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q + q*msmu*(k-1)-1);
@@ -565,13 +585,13 @@ List paramList_MSVARXmdl(arma::vec theta, int q, int p, int k, int qz, bool msmu
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
   arma::vec pinf = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to p)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, p);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
-  //int M = pow(k, ar+1);
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR = arP_cpp(P, k, p);
   arma::mat pinf_AR = limP(P_AR);
   // ----- Organize output
@@ -605,13 +625,15 @@ List paramList_MSVARXmdl(arma::vec theta, int q, int p, int k, int qz, bool msmu
 //' @export
 // [[Rcpp::export]]
 arma::mat calcResid_MSARmdl(List mdl, arma::mat mu, int k){
+  // mu is M x (ar+1): row n holds the means of the regimes at lags 0 to ar in
+  // extended state n (see argrid_MSARmdl_cpp).
   // ---------- Initialize parameters
   arma::vec y   = mdl["y"];
   arma::mat x   = mdl["x"];
   arma::vec phi = mdl["phi"];
   int ar        = mdl["p"];
   int Tsize     = y.n_elem;
-  int M         = pow(k, ar+1); // number of regimes consistent with autoregressive structure (M=k if ar=0 and M=k^(ar+1) if ar>0)
+  int M         = pow(k, ar+1); // number of extended states (lags 0 to ar)
   arma::mat repvec(1, M, arma::fill::ones);
   arma::mat repmu(Tsize, 1, arma::fill::ones);
   arma::mat ms_y = y*repvec;
@@ -642,6 +664,8 @@ arma::mat calcResid_MSARmdl(List mdl, arma::mat mu, int k){
 //' @export
 // [[Rcpp::export]]
 arma::mat calcResid_MSARXmdl(List mdl, arma::mat mu, int k){
+   // mu is M x (ar+1): row n holds the means of the regimes at lags 0 to ar in
+   // extended state n (see argrid_MSARmdl_cpp).
    // ---------- Initialize parameters
    arma::vec y        = mdl["y"];
    int ar             = mdl["p"];
@@ -651,7 +675,7 @@ arma::mat calcResid_MSARXmdl(List mdl, arma::mat mu, int k){
    arma::vec phi      = mdl["phi"];
    arma::vec betaZ    = mdl["betaZ"];
    int Tsize          = y.n_elem;
-   int M              = pow(k, ar+1); // number of regimes consistent with autoregressive structure (M=k if ar=0 and M=k^(ar+1) if ar>0)
+   int M              = pow(k, ar+1); // number of extended states (lags 0 to ar)
    Z = Z.rows(ar,Tsize+ar-1);
    arma::rowvec zbar  = arma::mean(Z,0);
    arma::mat repvec(1, M, arma::fill::ones);
@@ -685,6 +709,8 @@ arma::mat calcResid_MSARXmdl(List mdl, arma::mat mu, int k){
 //' @export
 // [[Rcpp::export]]
 List calcResid_MSVARmdl(List mdl, List mu, int k){
+  // mu is a list of M matrices (q x (p+1)), one per extended state; column j
+  // holds the means of the regime at lag j.
   // ---------- Initialize parameters
   arma::mat y   = mdl["y"];
   int p         = mdl["p"];
@@ -692,7 +718,7 @@ List calcResid_MSVARmdl(List mdl, List mu, int k){
   arma::mat phi = mdl["phi"];
   int Tsize     = y.n_rows;
   int q         = y.n_cols;
-  int M         = pow(k, p+1); // number of regimes consistent with autoregressive structure (M=k if ar=0 and M=k^(ar+1) if ar>0)
+  int M         = pow(k, p+1); // number of extended states (lags 0 to p)
   arma::mat repmu(Tsize, 1, arma::fill::ones);
   List resid(M); 
   for (int xm = 0; xm<M; xm++){
@@ -722,6 +748,8 @@ List calcResid_MSVARmdl(List mdl, List mu, int k){
 //' @export
 // [[Rcpp::export]]
 List calcResid_MSVARXmdl(List mdl, List mu, int k){
+  // mu is a list of M matrices (q x (p+1)), one per extended state; column j
+  // holds the means of the regime at lag j.
   // ---------- Initialize parameters
   arma::mat y       = mdl["y"];
   int p             = mdl["p"];
@@ -732,7 +760,7 @@ List calcResid_MSVARXmdl(List mdl, List mu, int k){
   arma::mat betaZ   = mdl["betaZ"];
   int Tsize         = y.n_rows;
   int q             = y.n_cols;
-  int M             = pow(k, p+1); // number of regimes consistent with autoregressive structure (M=k if ar=0 and M=k^(ar+1) if ar>0)
+  int M             = pow(k, p+1); // number of extended states (lags 0 to p)
   Z = Z.rows(p,Tsize+p-1);
   arma::rowvec zbar  = arma::mean(Z,0);
   arma::mat repmu(Tsize, 1, arma::fill::ones);
@@ -759,6 +787,10 @@ List calcResid_MSVARXmdl(List mdl, List mu, int k){
 //                 uniform draw on [INIT_VAR_LO, INIT_VAR_HI];
 //   covariances : (hidden Markov and vector models) L (D D' + q I) L', with D
 //                 diagonal and entries uniform on [INIT_VAR_LO, INIT_VAR_HI].
+//   If Sigma_lin has no Cholesky factor, the means use the standard deviation of
+//   each series separately and the covariance is M M' + q I, where M is
+//   Sigma_lin with each entry of its vech multiplied by its own uniform draw
+//   on [INIT_VAR_LO, INIT_VAR_HI].
 static const double INIT_MU_SD  = 3.0;
 static const double INIT_VAR_LO = 0.1;
 static const double INIT_VAR_HI = 2.0;
@@ -839,8 +871,7 @@ arma::vec initVals_HMmdl(List mdl, int k){
   if (msmu==TRUE){
     mu_0 = init_mu_draw(mu, sigma, k);
   }
-  //arma::vec mu_out = vectorise(trans(mu_0));
-  // initial values for stdev around linear model stdev when switch
+  // starting covariance matrices around the one-regime covariance when it switches
   if (msvar==TRUE){
     for (int xk = 0; xk<k; xk++){
       sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
@@ -898,7 +929,7 @@ arma::vec initVals_MSARmdl(List mdl, int k){
   if (msmu==TRUE){
     mu_0 = mu + (INIT_MU_SD*stdev)*arma::randn<arma::vec>(k);
   }
-  // initial values for stdev around linear model stdev when switch
+  // starting variances around the one-regime variance when the variance switches
   if (msvar==TRUE){
     double var_lin = pow(stdev,2.0);
     sig_0 = (var_lin*INIT_VAR_LO) + ((INIT_VAR_HI*var_lin)-(var_lin*INIT_VAR_LO))*arma::randu<arma::vec>(k);
@@ -951,7 +982,7 @@ arma::vec initVals_MSARXmdl(List mdl, int k){
   if (msmu==TRUE){
     mu_0 = mu + (INIT_MU_SD*stdev)*arma::randn<arma::vec>(k);
   }
-  // initial values for stdev around linear model stdev when switch
+  // starting variances around the one-regime variance when the variance switches
   if (msvar==TRUE){
     double var_lin = pow(stdev,2.0);
     sig_0 = (var_lin*INIT_VAR_LO) + ((INIT_VAR_HI*var_lin)-(var_lin*INIT_VAR_LO))*arma::randu<arma::vec>(k);
@@ -1005,7 +1036,7 @@ arma::vec initVals_MSVARmdl(List mdl, int k){
     mu_0 = init_mu_draw(mu, sigma, k);
   }
   arma::vec mu_out = vectorise(trans(mu_0));
-  // initial values for stdev around linear model stdev when switch
+  // starting covariance matrices around the one-regime covariance when it switches
   if (msvar==TRUE){
     for (int xk = 0; xk<k; xk++){
       sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
@@ -1062,7 +1093,7 @@ arma::vec initVals_MSVARXmdl(List mdl, int k){
     mu_0 = init_mu_draw(mu, sigma, k);
   }
   arma::vec mu_out = vectorise(trans(mu_0));
-  // initial values for stdev around linear model stdev when switch
+  // starting covariance matrices around the one-regime covariance when it switches
   if (msvar==TRUE){
     for (int xk = 0; xk<k; xk++){
       sigma_0.row(xk) = trans(covar_vech(init_sigma_draw(sigma)));
@@ -1104,7 +1135,8 @@ double MCpval(double test_stat, arma::vec null_vec, Rcpp::String type = "geq"){
   }
   arma::vec u   = arma::randu(1 + sum(null_vec == test_stat)); 
   double test_rank  = sum(test_stat > null_vec) + sum(u <= u(0));
-  // negative p-value can occur two-tailed test
+  // survival_pval: share of simulated statistics at or above test_stat, with ties
+  // broken at random by the uniforms u; it lies in [0, 1].
   double survival_pval = ((N + 1 - test_rank)/ N);
   // Compute the p-value. Accepted 'type' values (long and short spellings):
   //   "geq"                         upper-tail (reject for large statistic; the default)
@@ -1139,8 +1171,8 @@ double MCpval(double test_stat, arma::vec null_vec, Rcpp::String type = "geq"){
 //' @export
 // [[Rcpp::export]]
 arma::mat randSN(int n, int q){
-  // Use arma::randn: respects R's set.seed(), avoids log(0) risk from U1=0,
-  // and is ~3-5x faster than Box-Muller.
+  // arma::randn draws from R's random number generator (through RcppArmadillo),
+  // so the draws follow set.seed().
   return arma::randn(n, q);
 }
 
@@ -1320,7 +1352,8 @@ List simuMSAR_cpp(List mdl_h0, int burnin = 100){
   } else {
     eps = randSN(Tsize+burnin, 1);
   }
-  // Pre-drawn state transition uniforms (for fixed-error MMC, Dufour 2006)
+  // Optional pre-drawn uniforms for the regime draws; the maximized Monte Carlo
+  // test holds them fixed across candidate parameter values (Dufour 2006).
   arma::vec state_rand_vec;
   bool use_predrawn_states = mdl_h0.containsElementNamed("state_rand");
   if (use_predrawn_states) {
@@ -1339,7 +1372,7 @@ List simuMSAR_cpp(List mdl_h0, int burnin = 100){
   arma::vec resid(Tsize+burnin,arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
   arma::vec repar(p,arma::fill::ones);
-  // simulate errors using box-Muller method
+  // errors of each regime: the standard normal draws times its standard deviation
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
     double stdev_k = stdev(xk);
@@ -1361,7 +1394,7 @@ List simuMSAR_cpp(List mdl_h0, int burnin = 100){
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
-    // Inverse CDF state selection (faster than find())
+    // Inverse CDF draw of the next regime from column 'state' of P
     double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
     int new_state = 0;
     double cum_p = P(0, state);
@@ -1439,7 +1472,8 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
   }else{
     eps = randSN(Tsize+burnin, 1);
   }
-  // Pre-drawn state transition uniforms (for fixed-error MMC, Dufour 2006)
+  // Optional pre-drawn uniforms for the regime draws; the maximized Monte Carlo
+  // test holds them fixed across candidate parameter values (Dufour 2006).
   arma::vec state_rand_vec;
   bool use_predrawn_states = mdl_h0.containsElementNamed("state_rand");
   if (use_predrawn_states) {
@@ -1458,7 +1492,7 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
   arma::vec resid(Tsize+burnin,arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
   arma::vec repar(p,arma::fill::ones);
-  // simulate errors using box-Muller method
+  // errors of each regime: the standard normal draws times its standard deviation
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
     double stdev_k     = stdev(xk);
@@ -1488,7 +1522,7 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
-    // Inverse CDF state selection (faster than find())
+    // Inverse CDF draw of the next regime from column 'state' of P
     double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
     int new_state = 0;
     double cum_p = P(0, state);
@@ -1642,7 +1676,7 @@ List simuVARX_cpp(List mdl_h0, int burnin = 100){
   arma::mat diagzero(q*(p-1),q,arma::fill::zeros);
   arma::mat Mn = join_rows(diagmat,diagzero);
   arma::mat F = join_cols(phimat,Mn);
-  // constant vec (need p-element ones vector, not the T-element repmu used for X demeaning)
+  // intercept nu = (I - A_1 - ... - A_p) mu: first q rows of (I - F)(1_p kron mu)
   arma::vec repmu_p(p, arma::fill::ones);
   arma::vec mu_tmp = vectorise(trans(repmu_p*trans(mu)));
   arma::vec nu_tmp = (arma::eye(q*p,q*p) - F)*mu_tmp;
@@ -1726,7 +1760,8 @@ List simuMSVAR_cpp(List mdl_h0, int burnin = 100){
   } else {
     eps = randSN(Tsize+burnin, q);
   }
-  // Pre-drawn state transition uniforms (for fixed-error MMC, Dufour 2006)
+  // Optional pre-drawn uniforms for the regime draws; the maximized Monte Carlo
+  // test holds them fixed across candidate parameter values (Dufour 2006).
   arma::vec state_rand_vec;
   bool use_predrawn_states = mdl_h0.containsElementNamed("state_rand");
   if (use_predrawn_states) {
@@ -1750,7 +1785,8 @@ List simuMSVAR_cpp(List mdl_h0, int burnin = 100){
   arma::mat resid(Tsize+burnin, q, arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
   arma::vec repar(p,arma::fill::ones);
-  // simulate errors using box-Muller method
+  // errors of each regime: the standard normal draws multiplied by the lower
+  // Cholesky factor of that regime's covariance matrix
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
     // add correlations
@@ -1774,7 +1810,7 @@ List simuMSVAR_cpp(List mdl_h0, int burnin = 100){
   // simulate process
   for (int xt = p; xt<(Tsize+burnin); xt++){
     // Get new state
-    // Inverse CDF state selection (faster than find())
+    // Inverse CDF draw of the next regime from column 'state' of P
     double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
     int new_state = 0;
     double cum_p = P(0, state);
@@ -1858,7 +1894,8 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
    } else {
      eps = randSN(Tsize+burnin, q);
    }
-   // Pre-drawn state transition uniforms (for fixed-error MMC, Dufour 2006)
+   // Optional pre-drawn uniforms for the regime draws; the maximized Monte Carlo
+   // test holds them fixed across candidate parameter values (Dufour 2006).
    arma::vec state_rand_vec;
    bool use_predrawn_states = mdl_h0.containsElementNamed("state_rand");
    if (use_predrawn_states) {
@@ -1882,7 +1919,8 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
    arma::mat resid(Tsize+burnin, q, arma::fill::zeros);
    arma::vec state_series(Tsize+burnin,arma::fill::zeros);
    arma::vec repar(p,arma::fill::ones);
-   // simulate errors using box-Muller method
+   // errors of each regime: the standard normal draws multiplied by the lower
+   // Cholesky factor of that regime's covariance matrix
    List epsLs(k);
    for (int xk = 0; xk<k; xk++){
      // add correlations
@@ -1914,7 +1952,7 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
    // simulate process
    for (int xt = p; xt<(Tsize+burnin); xt++){
      // Get new state
-     // Inverse CDF state selection (faster than find())
+     // Inverse CDF draw of the next regime from column 'state' of P
      double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
      int new_state = 0;
      double cum_p = P(0, state);
@@ -2063,7 +2101,8 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
   } else {
     eps = randSN(Tsize+burnin, q);
   }
-  // Pre-drawn state transition uniforms (for fixed-error MMC, Dufour 2006)
+  // Optional pre-drawn uniforms for the regime draws; the maximized Monte Carlo
+  // test holds them fixed across candidate parameter values (Dufour 2006).
   arma::vec state_rand_vec;
   bool use_predrawn_states = mdl_h0.containsElementNamed("state_rand");
   if (use_predrawn_states) {
@@ -2081,7 +2120,8 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
   arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
   arma::mat resid(Tsize+burnin, q, arma::fill::zeros);
   arma::vec state_series(Tsize+burnin, arma::fill::zeros);
-  // simulate errors using box-Muller method
+  // errors of each regime: the standard normal draws multiplied by the lower
+  // Cholesky factor of that regime's covariance matrix
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
     // add correlations
@@ -2098,7 +2138,7 @@ List simuHMM_cpp(List mdl_h0, int burnin = 100, bool exog = false){
   // simulate process
   for (int xt = 0; xt<(Tsize+burnin); xt++){
     // Get new state
-    // Inverse CDF state selection (faster than find())
+    // Inverse CDF draw: from pinf at the first position, else from column 'state' of P
     double u_state = use_predrawn_states ? state_rand_vec(xt) : arma::randu<double>();
     int new_state = 0;
     if ((xt == 0) && !first_regime){
@@ -2380,6 +2420,9 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
   bool msmu   = mdl["msmu"];
   bool msvar  = mdl["msvar"];
   bool exog   = mdl["exog"];
+  // Layout of theta: means (k*q values if msmu, else q), regressor coefficients
+  // (qz*q, only when exog), vech of the covariance (k*q(q+1)/2 values if msvar,
+  // else q(q+1)/2), then vec(P) (k*k, column by column).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q+q*msmu*(k-1)-1);
@@ -2432,6 +2475,7 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
     eps[xk] =  eps_tmp;
   }
   // ----- Begin Calculating log-likelihood & filtered probabilities
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, k, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -2442,7 +2486,6 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
     for (int xk = 0; xk<k; xk++){
       arma::mat eps_k = eps[xk];
       arma::mat sigma_k = sigma[xk];
-      //eta(xt,xk) = arma::as_scalar((1.0/(sqrt(pow(2.0*pi,q)*det(sigma_k))))*exp(-0.5*(eps_k.row(xt)*inv(sigma_k)*trans(eps_k.row(xt)))));
       eta(xt,xk) = arma::as_scalar((1.0/(sqrt(pow(2.0*pi,q)*det(sigma_k))))*exp(-0.5*(eps_k.row(xt)*solve(sigma_k,trans(eps_k.row(xt)), arma::solve_opts::allow_ugly))));
     }
     arma::vec xi_eta = xi_t_tm1%trans(eta.row(xt));
@@ -2452,9 +2495,10 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(xi_eta/f_tmp);
       xi_t_tm1 = P*trans(xi_t_t.row(xt));
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t.row(xt) = trans(pinf);
       xi_t_tm1 = pinf;
     }
@@ -2510,6 +2554,10 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
   bool msvar      = mdl["msvar"];
   int Tsize       = y.n_elem;
   int M           = pow(k, ar+1);
+  // Layout of theta: means (k values if msmu, else 1), autoregressive
+  // coefficients (ar), variances (k values if msvar, else 1), then vec(P)
+  // (k*k, column by column). M is the number of extended states (regimes at
+  // lags 0 to ar).
   // ----- Mean for each regime 
   arma::vec mu    = theta.subvec(0, msmu*(k-1));
   // ----- Phi vector
@@ -2520,12 +2568,13 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
   arma::mat P     = reshape(theta.subvec(2+msmu*(k-1)+msvar*(k-1) + ar, 2+msmu*(k-1)+msvar*(k-1) + ar + k*k - 1),k, k);
   // Regime limiting probabilities
   arma::vec pinf  = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to ar)
   List musig_out  = argrid_MSARmdl_cpp(mu, sig, k, ar);
   arma::mat muAR  = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR = as<arma::mat>(musig_out["sig"]);
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR = arP_cpp(P, k, ar);
   arma::mat pinf_AR = limP(P_AR);
   // ----- Compute residuals in each regime
@@ -2542,6 +2591,7 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
   }
   eps = z - xz;
   // ----- Begin Calculating likelihood and log-likelihood
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, M, arma::fill::zeros);    // [eq. 22.4.5]
@@ -2557,9 +2607,10 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(xi_eta/f_tmp);
       xi_t_tm1 = predict_fast(trans(xi_t_t.row(xt)), P, k, ar);
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t.row(xt) = trans(pinf_AR);
       xi_t_tm1 = pinf_AR;
     }
@@ -2599,6 +2650,10 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
   int M           = pow(k, ar+1);
   int qz          = Z.n_cols;
   Z               = Z.rows(ar,Tsize+ar-1);
+  // Layout of theta: means (k values if msmu, else 1), autoregressive
+  // coefficients (ar), regressor coefficients (qz), variances (k values if msvar,
+  // else 1), then vec(P) (k*k, column by column). M is the number of extended
+  // states (regimes at lags 0 to ar).
   // ----- Mean for each regime 
   arma::vec mu          = theta.subvec(0, msmu*(k-1));
   // ----- Phi vector
@@ -2611,12 +2666,13 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
   arma::mat P           = reshape(theta.subvec(2+msmu*(k-1)+ar+qz+msvar*(k-1), 2+msmu*(k-1)+ar+qz+msvar*(k-1) + k*k - 1),k, k);
   // Regime limiting probabilities
   arma::vec pinf        = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to ar)
   List musig_out        = argrid_MSARmdl_cpp(mu, sig, k, ar);
   arma::mat muAR        = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR       = as<arma::mat>(musig_out["sig"]);
   arma::vec state_ind   = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR        = arP_cpp(P, k, ar);
   arma::mat pinf_AR     = limP(P_AR);
   // ----- Compute residuals in each regime
@@ -2634,6 +2690,7 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
   }
   eps = ms_ydm - ms_xdm - ms_zdm;
   // ----- Begin Calculating likelihood and log-likelihood
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, M, arma::fill::zeros);    // [eq. 22.4.5]
@@ -2649,9 +2706,10 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(xi_eta/f_tmp);
       xi_t_tm1 = predict_fast(trans(xi_t_t.row(xt)), P, k, ar);
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t.row(xt) = trans(pinf_AR);
       xi_t_tm1 = pinf_AR;
     }
@@ -2730,6 +2788,10 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
   int M = pow(k, ar+1);
   bool msmu = mdl["msmu"];
   bool msvar = mdl["msvar"];
+  // Layout of theta: means (k*q values if msmu, else q), autoregressive
+  // coefficients (q*q*ar, equation by equation), vech of the covariance
+  // (k*q(q+1)/2 values if msvar, else q(q+1)/2), then vec(P) (k*k, column by
+  // column). M is the number of extended states (regimes at lags 0 to ar).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q+q*msmu*(k-1)-1);
@@ -2764,18 +2826,19 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
   arma::vec pinf = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to ar)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, ar);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat PAR = arP_cpp(P, k, ar);
   arma::mat pinfAR = limP(PAR);
   // ----- Compute residuals in each regime
   arma::mat repmu(Tsize, 1, arma::fill::ones);
   List z_mat(M); // [y(t) - mu_s(t))]
-  List xz_mat(M); // [y(t-p) - mu_s(t-p))]
+  List xz_mat(M); // [y(t-i) - mu_s(t-i)], i = 1, ..., p
   List eps(M); 
   for (int xm = 0; xm<M; xm++){
     arma::mat mu_tmp = muAR[xm]; 
@@ -2789,6 +2852,7 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
     xz_mat[xm] = xz_tmp;
   }
   // ----- Begin Calculating log-likelihood & filtered probabilities
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -2796,7 +2860,9 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
   arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
   arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
-  // Pre-compute per-regime density constants (sigAR constant during T-loop)
+  // Normalizing constant and inverse covariance of each extended state, computed
+  // once before the loop over t; a covariance whose determinant is not positive
+  // gets constant 0, so its density is 0.
   std::vector<arma::mat> inv_sigma_precomp(M);
   arma::vec norm_const_precomp(M);
   for (int xm_pre = 0; xm_pre < M; xm_pre++) {
@@ -2821,11 +2887,14 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
     if (f_tmp > 0 && std::isfinite(f_tmp)) {
       xi_t_t_tmp.row(xt) = trans(xi_eta/f_tmp);
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t_tmp.row(xt) = trans(pinfAR);
     }
+    // state_ind gives the current regime (1 to k) of each extended state; the
+    // filtered probability of a regime is the sum over its extended states.
     for (int xk = 1; xk<=k; xk++){
       arma::vec xi_t_t_row = trans(xi_t_t_tmp.row(xt));
       xi_t_t.submat(xt,xk-1,xt,xk-1) = sum(xi_t_t_row.rows(find(state_ind==xk)));
@@ -2870,6 +2939,11 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
   int M         = pow(k, ar+1);
   int qz        = Z.n_cols;
   Z             = Z.rows(ar,Tsize+ar-1);
+  // Layout of theta: means (k*q values if msmu, else q), autoregressive
+  // coefficients (q*q*ar, equation by equation), regressor coefficients (qz*q,
+  // the qz x q matrix column by column), vech of the covariance (k*q(q+1)/2
+  // values if msvar, else q(q+1)/2), then vec(P) (k*k, column by column).
+  // M is the number of extended states (regimes at lags 0 to ar).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q + q*msmu*(k-1)-1);
@@ -2907,12 +2981,13 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
   arma::vec pinf = limP(P);
-  // ----- Obtain AR consistent grid of Mu, Sigma and State indicators
+  // ----- Means, variances and regime indicators of each extended state
+  //       (the regimes at lags 0 to ar)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, ar);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
   arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
-  // ----- Obtain AR consistent P and pinf
+  // ----- Transition matrix and stationary distribution of the extended state
   arma::mat PAR = arP_cpp(P, k, ar);
   arma::mat pinfAR = limP(PAR);
   // ----- Compute residuals in each regime
@@ -2930,6 +3005,7 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
     eps[xm] = y_tmp - xz_tmp*trans(phi) - ms_zdm;
   }
   // ----- Begin Calculating log-likelihood & filtered probabilities
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -2937,7 +3013,9 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
   arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
   arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
-  // Pre-compute per-regime density constants (sigAR constant during T-loop)
+  // Normalizing constant and inverse covariance of each extended state, computed
+  // once before the loop over t; a covariance whose determinant is not positive
+  // gets constant 0, so its density is 0.
   std::vector<arma::mat> inv_sigma_precomp(M);
   arma::vec norm_const_precomp(M);
   for (int xm_pre = 0; xm_pre < M; xm_pre++) {
@@ -2962,11 +3040,14 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
     if (f_tmp > 0 && std::isfinite(f_tmp)) {
       xi_t_t_tmp.row(xt) = trans(xi_eta/f_tmp);
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t_tmp.row(xt) = trans(pinfAR);
     }
+    // state_ind gives the current regime (1 to k) of each extended state; the
+    // filtered probability of a regime is the sum over its extended states.
     for (int xk = 1; xk<=k; xk++){
       arma::vec xi_t_t_row = trans(xi_t_t_tmp.row(xt));
       xi_t_t.submat(xt,xk-1,xt,xk-1) = sum(xi_t_t_row.rows(find(state_ind==xk)));
@@ -3045,6 +3126,9 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
   bool msmu   = mdl["msmu"];
   bool msvar  = mdl["msvar"];
   bool exog   = mdl["exog"];
+  // Layout of theta: means (k*q values if msmu, else q), regressor coefficients
+  // (qz*q, only when exog), vech of the covariance (k*q(q+1)/2 values if msvar,
+  // else q(q+1)/2), then vec(P) (k*k, column by column).
   // ----- Mean for each regime 
   arma::mat mu_k(k, q, arma::fill::zeros);
   arma::vec mu = theta.subvec(0, q+q*msmu*(k-1)-1);
@@ -3097,6 +3181,7 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
     eps[xk] =  eps_tmp;
   } 
   // ----- Begin Calculating log-likelihood & filtered probabilities
+  // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, k, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -3107,7 +3192,6 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
     for (int xk = 0; xk<k; xk++){
       arma::mat eps_k = eps[xk];
       arma::mat sigma_k = sigma[xk];
-      //eta(xt,xk) = arma::as_scalar((1.0/(sqrt(pow(2.0*pi,q)*det(sigma_k))))*exp(-0.5*(eps_k.row(xt)*inv(sigma_k)*trans(eps_k.row(xt)))));
       eta(xt,xk) = arma::as_scalar((1.0/(sqrt(pow(2.0*pi,q)*det(sigma_k))))*exp(-0.5*(eps_k.row(xt)*solve(sigma_k,trans(eps_k.row(xt)), arma::solve_opts::allow_ugly))));
     }
     arma::vec xi_eta = xi_t_tm1%trans(eta.row(xt));
@@ -3117,9 +3201,10 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(xi_eta/f_tmp);
       xi_t_tm1 = P*trans(xi_t_t.row(xt));
     } else {
-      // Underflow: all regime densities collapsed to zero.
-      // Reset to ergodic distribution to break NaN cascade.
-      // f_t stores true 0; log(0)=-Inf makes logL=-Inf (theta ruled out).
+      // The weighted densities sum to zero (all of them underflow) or to a value that
+      // is not finite. The filtered probabilities are reset to the stationary
+      // distribution so that the recursion can go on. f_t keeps the sum, so a zero
+      // gives a log-likelihood of -Inf and such a theta is never preferred.
       xi_t_t.row(xt) = trans(pinf);
       xi_t_tm1 = pinf;
     }
@@ -3136,7 +3221,8 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
     arma::rowvec xi_tp1_safe = xi_tp1_t.row(xT);
     xi_tp1_safe.clamp(1e-300, 1.0);  // guard against exact-zero denominator
     xi_t_T.row(xT) = xi_t_t.row(xT)%trans(trans(P)*trans(xi_t_T.row(xT+1)/xi_tp1_safe));
-    // Non-finite guard: if smoother fails (should never happen for k-state), use filtered.
+    // If the smoothed probabilities at t are not finite (for example when P is not
+    // finite), the filtered probabilities are used instead.
     if (!xi_t_T.row(xT).is_finite()) {
       xi_t_T.row(xT) = xi_t_t.row(xT);
     }
@@ -3204,11 +3290,15 @@ List ExpectationM_MSARmdl(arma::vec theta, List mdl, int k){
   arma::mat PAR       = pList["P_AR"];
   arma::vec pinfAR    = pList["pinf_AR"];
   arma::vec state_ind = pList["state_ind"];
-  // ----- Compute residuals in each regime M
+  // ----- Residuals for each extended state. An extended state is the vector of regimes
+  // at dates t, t-1, ..., t-p; there are M = k^(p+1) of them. For the 0-indexed
+  // state n, the regime at lag j is (n / k^j) % k; state_ind(n) is the date-t regime
+  // (1 to k).
   List mdl_tmp  = clone(mdl);
   mdl_tmp["phi"] = phi;
   arma::mat eps = calcResid_MSARmdl(mdl_tmp, muAR, k);
-  // ----- Begin Calculating log-likelihood & filtered probabilities
+  // ----- Hamilton filter on the extended states: log-likelihood and filtered
+  // probabilities (equation numbers refer to Hamilton 1994, ch. 22)
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -3252,6 +3342,9 @@ List ExpectationM_MSARmdl(arma::vec theta, List mdl, int k){
     arma::rowvec xi_tp1_tmp_safe = xi_tp1_t_tmp.row(xT);
     xi_tp1_tmp_safe.clamp(1e-300, 1.0);  // guard against exact-zero denominator
     xi_t_T_tmp.row(xT) = xi_t_t_tmp.row(xT)%trans(smooth_fast(trans(xi_t_T_tmp.row(xT+1)/xi_tp1_tmp_safe), P, k, p));
+    // Rescale the row to sum to one. The exact recursion already sums to one; this
+    // removes rounding error and the effect of the clamp above. A row that is zero or
+    // not finite is replaced by the filtered probabilities.
     double row_sum_M = accu(xi_t_T_tmp.row(xT));
     if (row_sum_M > 0 && std::isfinite(row_sum_M)) {
       xi_t_T_tmp.row(xT) = xi_t_T_tmp.row(xT) / row_sum_M;
@@ -3339,12 +3432,16 @@ List ExpectationM_MSARXmdl(arma::vec theta, List mdl, int k){
   arma::mat PAR       = pList["P_AR"];
   arma::vec pinfAR    = pList["pinf_AR"];
   arma::vec state_ind = pList["state_ind"];
-  // ----- Compute residuals in each regime M
+  // ----- Residuals for each extended state. An extended state is the vector of regimes
+  // at dates t, t-1, ..., t-p; there are M = k^(p+1) of them. For the 0-indexed
+  // state n, the regime at lag j is (n / k^j) % k; state_ind(n) is the date-t regime
+  // (1 to k).
   List mdl_tmp        = clone(mdl);
   mdl_tmp["phi"]      = phi;
   mdl_tmp["betaZ"]    = betaZ;
   arma::mat eps       = calcResid_MSARXmdl(mdl_tmp, muAR, k);
-  // ----- Begin Calculating log-likelihood & filtered probabilities
+  // ----- Hamilton filter on the extended states: log-likelihood and filtered
+  // probabilities (equation numbers refer to Hamilton 1994, ch. 22)
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -3388,6 +3485,9 @@ List ExpectationM_MSARXmdl(arma::vec theta, List mdl, int k){
     arma::rowvec xi_tp1_tmp_safe = xi_tp1_t_tmp.row(xT);
     xi_tp1_tmp_safe.clamp(1e-300, 1.0);  // guard against exact-zero denominator
     xi_t_T_tmp.row(xT) = xi_t_t_tmp.row(xT)%trans(smooth_fast(trans(xi_t_T_tmp.row(xT+1)/xi_tp1_tmp_safe), P, k, p));
+    // Rescale the row to sum to one. The exact recursion already sums to one; this
+    // removes rounding error and the effect of the clamp above. A row that is zero or
+    // not finite is replaced by the filtered probabilities.
     double row_sum_M = accu(xi_t_T_tmp.row(xT));
     if (row_sum_M > 0 && std::isfinite(row_sum_M)) {
       xi_t_T_tmp.row(xT) = xi_t_T_tmp.row(xT) / row_sum_M;
@@ -3473,11 +3573,15 @@ List ExpectationM_MSVARmdl(arma::vec theta, List mdl, int k){
   arma::mat PAR       = pList["P_AR"];
   arma::vec pinfAR    = pList["pinf_AR"];
   arma::vec state_ind = pList["state_ind"];
-  // ----- Compute residuals in each regime
+  // ----- Residuals for each extended state. An extended state is the vector of regimes
+  // at dates t, t-1, ..., t-ar; there are M = k^(ar+1) of them. For the 0-indexed
+  // state n, the regime at lag j is (n / k^j) % k; state_ind(n) is the date-t regime
+  // (1 to k).
   List mdl_tmp    = clone(mdl);
   mdl_tmp["phi"]  = phi;
   List eps        = calcResid_MSVARmdl(mdl_tmp, muAR, k);
-  // ----- Begin Calculating log-likelihood & filtered probabilities
+  // ----- Hamilton filter on the extended states: log-likelihood and filtered
+  // probabilities (equation numbers refer to Hamilton 1994, ch. 22)
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -3485,7 +3589,8 @@ List ExpectationM_MSVARmdl(arma::vec theta, List mdl, int k){
   arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
   arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
-  // Pre-compute per-regime density constants (sigAR constant during T-loop)
+  // Density constant and inverse covariance of each extended state, computed once before
+  // the loop over dates
   std::vector<arma::mat> inv_sigma_precomp(M);
   arma::vec norm_const_precomp(M);
   for (int xm_pre = 0; xm_pre < M; xm_pre++) {
@@ -3536,6 +3641,9 @@ List ExpectationM_MSVARmdl(arma::vec theta, List mdl, int k){
     arma::rowvec xi_tp1_tmp_safe = xi_tp1_t_tmp.row(xT);
     xi_tp1_tmp_safe.clamp(1e-300, 1.0);  // guard against exact-zero denominator
     xi_t_T_tmp.row(xT) = xi_t_t_tmp.row(xT)%trans(smooth_fast(trans(xi_t_T_tmp.row(xT+1)/xi_tp1_tmp_safe), P, k, ar));
+    // Rescale the row to sum to one. The exact recursion already sums to one; this
+    // removes rounding error and the effect of the clamp above. A row that is zero or
+    // not finite is replaced by the filtered probabilities.
     double row_sum_M = accu(xi_t_T_tmp.row(xT));
     if (row_sum_M > 0 && std::isfinite(row_sum_M)) {
       xi_t_T_tmp.row(xT) = xi_t_T_tmp.row(xT) / row_sum_M;
@@ -3623,12 +3731,16 @@ List ExpectationM_MSVARXmdl(arma::vec theta, List mdl, int k){
   arma::mat PAR       = pList["P_AR"];
   arma::vec pinfAR    = pList["pinf_AR"];
   arma::vec state_ind = pList["state_ind"];
-  // ----- Compute residuals in each regime
+  // ----- Residuals for each extended state. An extended state is the vector of regimes
+  // at dates t, t-1, ..., t-ar; there are M = k^(ar+1) of them. For the 0-indexed
+  // state n, the regime at lag j is (n / k^j) % k; state_ind(n) is the date-t regime
+  // (1 to k).
   List mdl_tmp        = clone(mdl);
   mdl_tmp["phi"]      = phi;
   mdl_tmp["betaZ"]    = betaZ;
   List eps            = calcResid_MSVARXmdl(mdl_tmp, muAR, k);
-  // ----- Begin Calculating log-likelihood & filtered probabilities
+  // ----- Hamilton filter on the extended states: log-likelihood and filtered
+  // probabilities (equation numbers refer to Hamilton 1994, ch. 22)
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
@@ -3636,7 +3748,8 @@ List ExpectationM_MSVARXmdl(arma::vec theta, List mdl, int k){
   arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
   arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
-  // Pre-compute per-regime density constants (sigAR constant during T-loop)
+  // Density constant and inverse covariance of each extended state, computed once before
+  // the loop over dates
   std::vector<arma::mat> inv_sigma_precomp(M);
   arma::vec norm_const_precomp(M);
   for (int xm_pre = 0; xm_pre < M; xm_pre++) {
@@ -3687,6 +3800,9 @@ List ExpectationM_MSVARXmdl(arma::vec theta, List mdl, int k){
     arma::rowvec xi_tp1_tmp_safe = xi_tp1_t_tmp.row(xT);
     xi_tp1_tmp_safe.clamp(1e-300, 1.0);  // guard against exact-zero denominator
     xi_t_T_tmp.row(xT) = xi_t_t_tmp.row(xT)%trans(smooth_fast(trans(xi_t_T_tmp.row(xT+1)/xi_tp1_tmp_safe), P, k, ar));
+    // Rescale the row to sum to one. The exact recursion already sums to one; this
+    // removes rounding error and the effect of the clamp above. A row that is zero or
+    // not finite is replaced by the filtered probabilities.
     double row_sum_M = accu(xi_t_T_tmp.row(xT));
     if (row_sum_M > 0 && std::isfinite(row_sum_M)) {
       xi_t_T_tmp.row(xT) = xi_t_T_tmp.row(xT) / row_sum_M;
@@ -3739,16 +3855,16 @@ List ExpectationM_MSVARXmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 
 // ============================================================================== #
-// EM regime-variance floor (constrained ML). The floor sigma^2_k >= c*sigma^2_lin
-// is set per dataset in the R constructors (control 'em_variance_constraint') and
-// passed in the model list as 'sigma_floor' (0 or absent = disabled, which
-// reproduces the unconstrained legacy behaviour for direct *_em callers).
-// Rationale: the Gaussian mixture / Markov-switching likelihood is unbounded --
-// a regime variance driven to zero on a few observations sends the likelihood to
-// infinity (Kiefer and Wolfowitz 1956; Day 1969; Hamilton 1994, p. 689) -- so the
-// unconstrained MLE does not exist. Constraining the regime variances restores a
-// well-defined maximizer (Hathaway 1985, 1986, who bounds variance ratios; the
-// data-dependent floor used here follows Kasahara and Shimotsu 2018).
+// Variance constraint of the EM fits. It is set per dataset in the R constructors
+// (controls 'variance_constraint' and 'variance_constraint_upp') and passed in the model
+// list as 'sigma_con' (see SigCon below) or, without 'sigma_con', as a scalar floor
+// 'sigma_floor'. With neither entry the variances are not constrained.
+// Rationale: the Gaussian mixture and Markov switching likelihoods are unbounded: a
+// regime variance driven to zero on a few observations sends the likelihood to infinity
+// (Kiefer and Wolfowitz 1956; Day 1969; Hamilton 1994, p. 689), so the unconstrained MLE
+// does not exist. A floor on the regime variances restores a well-defined maximizer
+// (Hathaway 1985, 1986, who bounds variance ratios; the data-dependent floor used here
+// follows Kasahara and Shimotsu 2018). The optional ceiling bounds them from above.
 // ============================================================================== #
 
 // Read the per-dataset variance floor from the model list (0.0 = disabled).
@@ -3888,8 +4004,8 @@ arma::vec project_theta_sigma_floor(arma::vec theta_0, List mdl, int k){
 }
 
 // ------------------------------------------------------------------------------
-// Transition-probability bound (constrained EM for P; control
-// em_transition_constraint). The bound eps is passed in the model list as
+// Transition-probability bound (constrained EM for P; control 'transition_constraint',
+// earlier name 'em_transition_constraint'). The bound eps is passed in the model list as
 // 'P_bound' (0 or absent = disabled).
 double get_P_bound(List mdl){
   if (mdl.containsElementNamed("P_bound")){
@@ -4075,11 +4191,10 @@ arma::vec phi_margin_project_cpp(arma::vec phi, double delta){
   return phi;
 }
 
-// Start from a feasible point w.r.t. the stationarity margin (univariate
-// MS-AR classes: theta = [mu block, phi, (betaZ,) sigma block, P]). Gated on
-// the margin being set: a disabled margin must leave every start bitwise
-// untouched, including nonstationary user starts, which the historical
-// (margin-0) guard deliberately holds rather than moves.
+// Start from a feasible point with respect to the stationarity margin (univariate
+// MS-AR classes: theta = [mu block, phi, (betaZ,) sigma block, P]). With the margin
+// disabled every start is returned unchanged, including a nonstationary user start;
+// the M-step then replaces such coefficients only by a stationary update.
 arma::vec project_theta_phi_margin(arma::vec theta_0, List mdl, int k){
   double delta = get_phi_margin(mdl);
   if (!(delta > 0.0)) return theta_0;
@@ -4153,7 +4268,8 @@ List EMaximization_HMmdl(arma::vec theta, List mdl, List MSloglik_output, int k)
     }
   }
   P_new = trans(P_new);
-  // Guard against NaN in P_new (can occur when p_ij numerator is also 0)
+  // A column that is not finite (from non-finite smoothed probabilities) keeps its
+  // previous values
   for (int xk = 0; xk < k; xk++) {
     if (!P_new.col(xk).is_finite()) P_new.col(xk) = P.col(xk);  // keep previous
   }
@@ -4169,7 +4285,7 @@ List EMaximization_HMmdl(arma::vec theta, List mdl, List MSloglik_output, int k)
       P_new.col(xk) = P.col(xk);  // fallback: keep previous
     }
   }
-  // Get limiting probabilities implied by transition matrix P_0
+  // Ergodic (limiting) probabilities of the updated transition matrix P_new
   arma::vec pinf = limP(P_new);
   // --------------- Update estimates for mu
   // Initialize from previous theta (used as fallback for degenerate regimes)
@@ -4207,7 +4323,8 @@ List EMaximization_HMmdl(arma::vec theta, List mdl, List MSloglik_output, int k)
     mu_k = mu;
   }else{
     // Common mean across regime-specific covariances is precision weighted:
-    //   mu = [sum_k w_k*Sigma_k^-1]^-1 [sum_k Sigma_k^-1 * sum_t xi_t(k)*ytilde_t]
+    //   mu = [sum_k w_k*Sigma_k^-1]^-1 [sum_k Sigma_k^-1 * sum_t xi_t(k)*ytilde_t],
+    // with w_k = sum_t xi_t(k) the smoothed number of observations in regime k.
     // With msvar = FALSE the precisions cancel and this is the sample mean.
     arma::mat A_lsys(q, q, arma::fill::zeros);
     arma::vec b_vec(q, arma::fill::zeros);
@@ -4260,7 +4377,7 @@ List EMaximization_HMmdl(arma::vec theta, List mdl, List MSloglik_output, int k)
     arma::mat eps_tmp = y - repmu*mu_k.row(xk) - Zdm*betaZ_new;
     eps[xk] =  eps_tmp;
   } 
-  // // ----- Compute updated sigma
+  // ----- Compute updated sigma
   List sigma(k);
   int sigN = (q * (q + 1)) / 2;
   arma::vec sigma_out;
@@ -4355,7 +4472,7 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
   arma::vec phi         = MSloglik_output["phi"];
   arma::vec sig         = MSloglik_output["sigma"];
   int Tsize = y.n_elem; // Length of Time-Series (T)
-  int M     = pow(k, ar+1); // Number of regimes consistent with AR lags
+  int M     = pow(k, ar+1);  // Number of extended states (regimes at t, t-1, ..., t-ar)
   // --------------- Update transition matrix (P) and limiting probabilities (pinf)
   // ----- Smoothed transition counts [Hamilton 1994, eq. 22.4.16; Krolzig 1997, eq. 6.14].
   // The extended state encodes (s_t, s_{t-1}, ...), so Pr(s_t = j, s_{t-1} = i | Y) is the
@@ -4390,22 +4507,23 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
       P_new.col(xk) = P.col(xk);  // fallback: keep previous
     }
   }
-  // Get limiting probabilities implied by transition matrix P_0
+  // Ergodic (limiting) probabilities of the updated transition matrix P_new
   arma::vec pinf = limP(P_new);
   // --------------- Update estimates for mu
-  // ----- Obtain state indicators
   arma::vec mu = theta.head(1 + msmu*(k-1));  // Initialize from previous theta (fallback)
   arma::vec sum_tmp(M, arma::fill::zeros);
-  // ----- Compute updated mu (Krolzig 1997, Table 9.19 — MSM GLS estimator)
+  // ----- Compute updated mu (Krolzig 1997, Table 9.19; generalized least squares)
   {
-    // ỹ_t = y_t - sum_j phi(j)*x(t,j)  [regime-independent, T×1]
+    // ytilde_t = y_t - sum_j phi(j)*x(t,j), the same for every regime (length T)
     arma::vec ytilde = y;
     for (int j = 0; j < ar; j++) ytilde -= phi(j) * x.col(j);
     // Expand sigma to length k (handles msvar=T and msvar=F)
     arma::vec sig_k(k);
     for (int xk = 0; xk < k; xk++) sig_k(xk) = (sig.n_elem > 1) ? sig(xk) : sig(0);
     if (msmu == TRUE){
-      // Build c_{n,k} [M×k]: c = +I[i0=k] - sum_j phi(j)*I[ij=k]  (Krolzig 1997, Table 9.19)
+      // d_mat(n, m) = I[i_0 = m] - sum_{j=1}^{ar} phi(j) * I[i_j = m], with i_j the
+      // regime at lag j of extended state n; the mean of ytilde_t in state n is
+      // sum_m d_mat(n, m) mu_m (Krolzig 1997, Table 9.19)
       arma::mat d_mat(M, k, arma::fill::zeros);
       for (int xn = 0; xn < M; xn++){
         int kpow = 1;
@@ -4477,18 +4595,17 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
   } catch (...) {
     phi_new = phi;  // Singular denom: keep previous phi
   }
-  // Stationarity handling. With a margin set ('phi_margin' in the model
-  // list), the update is constrained to companion spectral radius
-  // <= 1 - delta: at ar = 1 the clip of the WLS solve is the exact
-  // constrained maximizer of the concave quadratic M-step objective (the
-  // same one-line KKT argument as the variance floor's clip); at ar >= 2 an
-  // exact solution is unavailable (the constraint set is nonconvex), so the
-  // update is a root-scaling projection accepted only if it does not lower
-  // the M-step objective relative to the previous feasible iterate (a GEM
-  // step; the hold branch preserves ascent by Meng and Rubin's argument).
-  // The disabled state is a separate branch running the long-standing
-  // strict guard verbatim, so results without the control are unchanged
-  // decision-for-decision.
+  // Stationarity of the AR update. With a margin delta set ('phi_margin' in the model
+  // list) the update is kept at companion spectral radius <= 1 - delta. At ar = 1 the
+  // weighted least squares solution is clipped to [-(1 - delta), 1 - delta], which is the
+  // exact maximizer of the concave quadratic M-step objective over that interval. At
+  // ar >= 2 the solution is moved by a root-scaling projection (phi_margin_project_cpp),
+  // which is not the exact constrained maximizer; it is accepted only if it does not
+  // lower the M-step objective below its value at the previous phi, which is kept
+  // otherwise.
+  // Either way the objective does not decrease, so EM still increases the likelihood
+  // (Meng and Rubin 1993). Without a margin, an update whose companion spectral radius is
+  // 1 or more is replaced by the previous phi.
   if (ar > 0) {
     double phi_margin = get_phi_margin(mdl);
     if (phi_margin > 0.0){
@@ -4508,7 +4625,7 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
       if (ar > 1) F_comp.submat(1, 0, ar-1, ar-2) = arma::eye(ar-1, ar-1);
       arma::cx_vec eigvals = arma::eig_gen(F_comp);
       if (arma::max(arma::abs(eigvals)) >= 1.0) {
-        phi_new = phi;  // revert to previous (stationary) phi
+        phi_new = phi;  // keep the previous phi
       }
     }
   }
@@ -4604,7 +4721,8 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
   arma::vec betaZ       = MSloglik_output["betaZ"];
   arma::vec sig         = MSloglik_output["sigma"];
   int Tsize             = y.n_elem; // Length of Time-Series (T)
-  int M                 = pow(k, ar+1); // Number of regimes consistent with AR lags
+  // Number of extended states (regimes at t, t-1, ..., t-ar)
+  int M                 = pow(k, ar+1);
   int qz                = Z.n_cols;
   Z                     = Z.rows(ar,Tsize+ar-1);
   arma::rowvec zbar     = arma::mean(Z,0);
@@ -4642,25 +4760,26 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
       P_new.col(xk) = P.col(xk);  // fallback: keep previous
     }
   }
-  // Get limiting probabilities implied by transition matrix P_0
+  // Ergodic (limiting) probabilities of the updated transition matrix P_new
   arma::vec pinf = limP(P_new);
   // --------------- Update estimates for mu
-  // ----- Obtain state indicators
   arma::vec mu = theta.head(1 + msmu*(k-1));  // Initialize from previous theta (fallback)
   arma::vec sum_tmp(M, arma::fill::zeros);
-  // Pre-compute zdm here so mu update can adjust ỹ_t for exogenous contribution
+  // Demeaned regressors zdm, used by the mean update and by the coefficient update below
   arma::vec repmu(Tsize, arma::fill::ones);
   arma::mat zdm = (Z - repmu*zbar);
-  // ----- Compute updated mu (Krolzig 1997, Table 9.19 — MSM GLS estimator)
+  // ----- Compute updated mu (Krolzig 1997, Table 9.19; generalized least squares)
   {
-    // ỹ_t = y_t - betaZ'*zdm_t - sum_j phi(j)*x(t,j)  [regime-independent, T×1]
+    // ytilde_t = y_t - betaZ'*zdm_t - sum_j phi(j)*x(t,j), the same for every regime
     arma::vec ytilde = y - zdm * betaZ;
     for (int j = 0; j < ar; j++) ytilde -= phi(j) * x.col(j);
     // Expand sigma to length k (handles msvar=T and msvar=F)
     arma::vec sig_k(k);
     for (int xk = 0; xk < k; xk++) sig_k(xk) = (sig.n_elem > 1) ? sig(xk) : sig(0);
     if (msmu == TRUE){
-      // Build c_{n,k} [M×k]: c = +I[i0=k] - sum_j phi(j)*I[ij=k]  (Krolzig 1997, Table 9.19)
+      // d_mat(n, m) = I[i_0 = m] - sum_{j=1}^{ar} phi(j) * I[i_j = m], with i_j the
+      // regime at lag j of extended state n; the mean of ytilde_t in state n is
+      // sum_m d_mat(n, m) mu_m (Krolzig 1997, Table 9.19)
       arma::mat d_mat(M, k, arma::fill::zeros);
       for (int xn = 0; xn < M; xn++){
         int kpow = 1;
@@ -4734,15 +4853,15 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
   }
   arma::vec phi_new   = beta_new.rows(0,ar-1);
   arma::vec betaZ_new = beta_new.rows(ar,ar+qz-1);
-  // Stationarity handling (see the MSARmdl block for the design). The phi
-  // and betaZ coordinates are solved JOINTLY here, so a constrained phi
-  // requires re-solving betaZ at the constrained value: with the joint
-  // quadratic partitioned as D = [[Dxx, Dxz], [Dzx, Dzz]], n = (nx, nz),
-  // the conditional maximizer is betaZ*(phi) = Dzz^{-1}(nz - Dzx phi) --
-  // clipping phi while keeping the jointly-solved betaZ would lower the
-  // M-step objective (a GEM ascent violation), whereas clip + re-solve is
-  // the exact constrained maximizer at ar = 1 by block elimination (the
-  // profiled quadratic's vertex is the joint solution's phi coordinate).
+  // Stationarity of the AR update (see EMaximization_MSARmdl). Here phi and betaZ are
+  // solved jointly. Partition the normal equations as D = [Dxx Dxz; Dzx Dzz] and
+  // n = (nx, nz); for a given phi the best betaZ is
+  // betaZ*(phi) = Dzz^{-1} (nz - Dzx phi).
+  // So when phi is moved to the margin, betaZ is solved again at the new phi; keeping the
+  // jointly solved betaZ could lower the M-step objective. At ar = 1 the clipped phi with
+  // its re-solved betaZ is the exact constrained maximizer (the objective profiled over
+  // betaZ is a concave quadratic in phi, maximized at the joint solution's phi). At
+  // ar >= 2 the projected pair is accepted only if it does not lower the objective.
   if (ar > 0) {
     double phi_margin = get_phi_margin(mdl);
     if (phi_margin > 0.0){
@@ -4775,7 +4894,7 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
       if (ar > 1) F_comp.submat(1, 0, ar-1, ar-2) = arma::eye(ar-1, ar-1);
       arma::cx_vec eigvals = arma::eig_gen(F_comp);
       if (arma::max(arma::abs(eigvals)) >= 1.0) {
-        phi_new = phi;      // revert to previous (stationary) phi
+        phi_new = phi;  // keep the previous phi
         betaZ_new = betaZ;  // revert betaZ too (joint solve)
       }
     }
@@ -4875,7 +4994,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
   // Length of Time-Series (T) and number of variables
   int Tsize = y.n_rows;
   arma::mat repq(1,q, arma::fill::ones);
-  // Number of regimes consistent with AR lags
+  // Number of extended states (regimes at dates t, t-1, ..., t-ar)
   int M = pow(k, ar+1);
   // --------------- Update transition matrix (P) and limiting probabilities (pinf)
   // ----- Smoothed transition counts [Hamilton 1994, eq. 22.4.16; Krolzig 1997, eq. 6.14].
@@ -4911,24 +5030,24 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
       P_new.col(xk) = P.col(xk);  // fallback: keep previous
     }
   }
-  // Get limiting probabilities implied by transition matrix P_0
+  // Ergodic (limiting) probabilities of the updated transition matrix P_new
   arma::vec pinf = limP(P_new);
   // --------------- Update estimates for mu
   // Initialize from previous theta (used as fallback if linear system is ill-conditioned)
   int mu_len = q * (1 + msmu*(k-1));
   arma::mat mu = arma::reshape(theta.head(mu_len), q, 1 + msmu*(k-1)).t();
   arma::mat mu_k(k, q, arma::fill::zeros);
-  // ----- Compute updated mu (Krolzig 1997, Table 9.19 — MSM GLS estimator)
+  // ----- Compute updated mu (Krolzig 1997, Table 9.19; generalized least squares)
   {
-    // ỹ_t = y_t - sum_j A_j * y_{t-j}  [regime-independent, T×q]
+    // ytilde_t = y_t - sum_j A_j * y_{t-j}, the same for every regime (T x q)
     arma::mat ytilde = y;
     for (int j = 0; j < ar; j++){
       arma::mat Aj = phi.submat(0, q*j, q-1, q*(j+1)-1);  // q×q
       ytilde -= x.submat(0, q*j, Tsize-1, q*(j+1)-1) * Aj.t();
     }
     if (msmu == TRUE){
-      // Build A_lsys (qk×qk) and b_vec (qk×1): normal equations for stacked mu vector
-      // mu_flat = [μ₀(0),...,μ₀(q-1), μ₁(0),...,μ_{k-1}(q-1)]  (regime 0-indexed)
+      // Normal equations A_lsys * mu_flat = b_vec (size qk) for the stacked regime means
+      // mu_flat = (mu_0', mu_1', ..., mu_{k-1}')', each mu_m of length q (0-indexed)
       arma::mat A_lsys(k*q, k*q, arma::fill::zeros);
       arma::vec b_vec(k*q, arma::fill::zeros);
       for (int xn = 0; xn < M; xn++){
@@ -4936,7 +5055,8 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
         double wt_sum = arma::sum(xi_t_T_AR.col(xn));
         arma::vec ytilde_wt = ytilde.t() * xi_t_T_AR.col(xn);  // q×1
         for (int xm1 = 0; xm1 < k; xm1++){
-          // Build X^μ_{n,xm1} [q×q]: I_q*I[i₀=xm1] - sum_j A_j*I[i_j=xm1]
+          // Xmu1 (q x q) = I_q * I[i_0 = xm1] - sum_j A_j * I[i_j = xm1], with i_j
+          // the regime at lag j of extended state xn
           arma::mat Xmu1(q, q, arma::fill::zeros);
           if ((xn % k) == xm1) Xmu1 += arma::eye<arma::mat>(q, q);
           int kpow = k;
@@ -4972,7 +5092,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
       }
       mu_k = mu;
     }else{
-      // Single common mean C = I_q - sum_j A_j
+      // Common mean: the mean of ytilde_t is C mu, with C = I_q - sum_j A_j
       arma::mat C = arma::eye<arma::mat>(q, q);
       for (int j = 0; j < ar; j++) C -= phi.submat(0, q*j, q-1, q*(j+1)-1);
       // Pre-compute sigma-weighted sums over extended states
@@ -5034,7 +5154,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
   // Stationarity check via companion matrix eigenvalues
   arma::cx_vec eigvals = arma::eig_gen(F);
   if (arma::max(arma::abs(eigvals)) >= 1.0) {
-    phi_new = trans(phi);  // revert to previous (stationary) phi
+    phi_new = trans(phi);  // keep the previous phi
     F_tmp = trans(phi_new);
     F = join_cols(F_tmp, Mn);
   }
@@ -5043,7 +5163,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
   List mdl_tmp  = clone(mdl);
   mdl_tmp["phi"] = trans(phi_new);
   List eps = calcResid_MSVARmdl(mdl_tmp, muAR, k);
-  // // ----- Compute updated sigma
+  // ----- Compute updated sigma
   List sigma(k);
   for (int xk = 0; xk<k;xk++){
     arma::mat sigma_m_tmp(q,q,arma::fill::zeros);
@@ -5067,7 +5187,8 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
       } else {
         sigma_m_tmp = as<arma::mat>(sigma[xk]);
         sigma_m_tmp = sigma_m_tmp / Tsize_k(xk);
-        // PD regularization: eigenvalue floor proportional to trace
+        // Keep the matrix positive definite: raise eigenvalues below 1e-6 times the
+        // average variance (trace / q) to that value
         arma::mat U_eig; arma::vec eigval;
         arma::eig_sym(eigval, U_eig, sigma_m_tmp);
         double eps_rel = 1e-6 * arma::trace(sigma_m_tmp) / q;
@@ -5159,7 +5280,7 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
   // Length of Time-Series (T) and number of variables
   int Tsize = y.n_rows;
   arma::mat repq(1,q, arma::fill::ones);
-  // Number of regimes consistent with AR lags
+  // Number of extended states (regimes at dates t, t-1, ..., t-ar)
   int M                 = pow(k, ar+1);
   int qz                = Z.n_cols;
   Z                     = Z.rows(ar,Tsize+ar-1);
@@ -5198,19 +5319,19 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
       P_new.col(xk) = P.col(xk);  // fallback: keep previous
     }
   }
-  // Get limiting probabilities implied by transition matrix P_0
+  // Ergodic (limiting) probabilities of the updated transition matrix P_new
   arma::vec pinf = limP(P_new);
   // --------------- Update estimates for mu
   // Initialize from previous theta (used as fallback if linear system is ill-conditioned)
   int mu_len = q * (1 + msmu*(k-1));
   arma::mat mu = arma::reshape(theta.head(mu_len), q, 1 + msmu*(k-1)).t();
   arma::mat mu_k(k, q, arma::fill::zeros);
-  // Pre-compute zdm here so mu update can adjust ỹ_t for exogenous contribution
+  // Demeaned regressors zdm, used by the mean update and by the coefficient update below
   arma::vec repmu(Tsize, arma::fill::ones);
   arma::mat zdm = (Z - repmu*zbar);
-  // ----- Compute updated mu (Krolzig 1997, Table 9.19 — MSM GLS estimator)
+  // ----- Compute updated mu (Krolzig 1997, Table 9.19; generalized least squares)
   {
-    // ỹ_t = y_t - zdm*betaZ - sum_j A_j * y_{t-j}  [regime-independent, T×q]
+    // ytilde_t = y_t - zdm_t*betaZ - sum_j A_j * y_{t-j}, the same for every regime
     arma::mat ytilde = y - zdm * betaZ;
     for (int j = 0; j < ar; j++){
       arma::mat Aj = phi.submat(0, q*j, q-1, q*(j+1)-1);
@@ -5324,7 +5445,7 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
   // Stationarity check via companion matrix eigenvalues
   arma::cx_vec eigvals = arma::eig_gen(F);
   if (arma::max(arma::abs(eigvals)) >= 1.0) {
-    phi_new = trans(phi);  // revert to previous (stationary) phi
+    phi_new = trans(phi);  // keep the previous phi
     betaZ_new = betaZ;     // revert betaZ too (joint solve)
     F_tmp = trans(phi_new);
     F = join_cols(F_tmp, Mn);
@@ -5359,7 +5480,8 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
       } else {
         sigma_m_tmp = as<arma::mat>(sigma[xk]);
         sigma_m_tmp = sigma_m_tmp / Tsize_k(xk);
-        // PD regularization: eigenvalue floor proportional to trace
+        // Keep the matrix positive definite: raise eigenvalues below 1e-6 times the
+        // average variance (trace / q) to that value
         arma::mat U_eig; arma::vec eigval;
         arma::eig_sym(eigval, U_eig, sigma_m_tmp);
         double eps_rel = 1e-6 * arma::trace(sigma_m_tmp) / q;
@@ -5433,6 +5555,8 @@ List EMiter_HMmdl(List mdl, List EMest_output, int k){
   // ---------- Maximization
   List Maxim_output     = EMaximization_HMmdl(theta, mdl, HMMloglik_output, k);
   // ---------- Organize output
+  // The log-likelihood comes from the E-step at the input theta, so it belongs to the
+  // previous iterate, not to the updated theta_n.
   arma::vec thl(3, arma::fill::zeros);
   double loglik_new = HMMloglik_output["logLike"];
   double loglik_old = EMest_output["logLike"];
@@ -5483,6 +5607,8 @@ List EMiter_MSARmdl(List mdl, List EMest_output, int k){
   // ---------- Maximization
   List Maxim_output = EMaximization_MSARmdl(theta, mdl, MSloglik_output, k);
   // ---------- Organize output
+  // The log-likelihood comes from the E-step at the input theta, so it belongs to the
+  // previous iterate, not to the updated theta_n.
   arma::vec thl(3, arma::fill::zeros);
   double loglik_new = MSloglik_output["logLike"];
   double loglik_old = EMest_output["logLike"];
@@ -5534,6 +5660,8 @@ List EMiter_MSARXmdl(List mdl, List EMest_output, int k){
   // ---------- Maximization
   List Maxim_output = EMaximization_MSARXmdl(theta, mdl, MSloglik_output, k);
   // ---------- Organize output
+  // The log-likelihood comes from the E-step at the input theta, so it belongs to the
+  // previous iterate, not to the updated theta_n.
   arma::vec thl(3, arma::fill::zeros);
   double loglik_new = MSloglik_output["logLike"];
   double loglik_old = EMest_output["logLike"];
@@ -5587,6 +5715,8 @@ List EMiter_MSVARmdl(List mdl, List EMest_output, int k){
   // ---------- Maximization
   List Maxim_output = EMaximization_MSVARmdl(theta, mdl, MSVARloglik_output, k);
   // ---------- Organize output
+  // The log-likelihood comes from the E-step at the input theta, so it belongs to the
+  // previous iterate, not to the updated theta_n.
   arma::vec thl(3, arma::fill::zeros);
   double loglik_new = MSVARloglik_output["logLike"];
   double loglik_old = EMest_output["logLike"];
@@ -5638,6 +5768,8 @@ List EMiter_MSVARXmdl(List mdl, List EMest_output, int k){
   // ---------- Maximization
   List Maxim_output = EMaximization_MSVARXmdl(theta, mdl, MSVARloglik_output, k);
   // ---------- Organize output
+  // The log-likelihood comes from the E-step at the input theta, so it belongs to the
+  // previous iterate, not to the updated theta_n.
   arma::vec thl(3, arma::fill::zeros);
   double loglik_new = MSVARloglik_output["logLike"];
   double loglik_old = EMest_output["logLike"];
@@ -5685,7 +5817,7 @@ bool em_converged(const std::string& conv, double deltath, const arma::vec& thl,
   double L_new = thl(0);          // log-likelihood at iteration it
   double inc   = thl(1);          // L_it - L_{it-1}
   double L_old = L_new - inc;     // log-likelihood at iteration it-1
-  // --- relative parameter change (legacy; valid from it == 1) ---
+  // --- relative parameter change (usable from it == 1) ---
   bool conv_theta = (deltath <= thtol);
   // --- relative log-likelihood change, floored (Krolzig 1997, 6.4.4) ---
   //     at it == 1, L_{it-1} is the 0.0 placeholder, so require it >= 2.
@@ -5724,7 +5856,8 @@ bool em_converged(const std::string& conv, double deltath, const arma::vec& thl,
   else if (conv == "both")     converged = conv_theta && conv_ll;
   else if (conv == "loglik-A") converged = conv_llA;
   else if (conv == "both-A")   converged = conv_theta && conv_llA;
-  else                         converged = conv_theta;   // unknown -> legacy
+  // An unknown value uses the parameter criterion.
+  else                         converged = conv_theta;
   // --- carry state to next iteration ---
   if (aitken_ok){ linf_prev = linf_cur; aitken_streak += 1; }
   else          { aitken_streak = 0; }
@@ -5757,7 +5890,8 @@ List HMmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   // ---------- Begin EM Algo
   // ----- Initial values
   List EMest_output;
-  // ----- Start from a feasible point w.r.t. the EM variance floor
+  // ----- Start from a feasible point: project the starting variances onto the variance
+  // constraint and the transition probabilities onto their lower bound
   theta_0 = project_theta_sigma_floor(theta_0, mdl, k);
   theta_0 = project_theta_P_bound(theta_0, mdl, k);
   EMest_output["theta"] = theta_0;  // initial values for parameters
@@ -5766,15 +5900,17 @@ List HMmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   int it = 1;
   double deltath = EMest_output["deltath"];
   arma::vec thl = EMest_output["thl"];
-  // convergence controls (ltol/conv/em_best_iterate may be absent for legacy direct callers)
+  // Convergence controls; without them the defaults are ltol = 1e-7, conv = "theta" and
+  // em_best_iterate = FALSE
   double ltol = optim_options.containsElementNamed("ltol") ? Rcpp::as<double>(optim_options["ltol"]) : 1e-7;
   std::string conv = optim_options.containsElementNamed("conv") ? Rcpp::as<std::string>(optim_options["conv"]) : "theta";
   bool best_iterate = optim_options.containsElementNamed("em_best_iterate") ? Rcpp::as<bool>(optim_options["em_best_iterate"]) : false;
   double inc_prev = arma::datum::nan, linf_prev = arma::datum::nan;
   int aitken_streak = 0;
-  // Track the best likelihood visited: the ergodic filter initialization makes the
-  // transition-probability update a generalized EM step, so single iterations can lose
-  // likelihood; with em_best_iterate the best visited iterate is returned.
+  // The filter starts from the ergodic probabilities of P, but the P update ignores that
+  // dependence, so it is not an exact M-step and a single iteration can lower the
+  // likelihood. The best likelihood visited is tracked; with em_best_iterate the best
+  // visited iterate is returned.
   arma::vec best_theta = theta_0;
   double best_ll = thl(0);
   double ll_seen = thl(0);
@@ -5850,7 +5986,9 @@ List MSARmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   // ---------- Begin EM Algo
   // ----- Initial values
   List EMest_output;
-  // ----- Start from a feasible point w.r.t. the EM variance floor
+  // ----- Start from a feasible point: project the starting variances onto the variance
+  // constraint, the transition probabilities onto their lower bound and the AR
+  // coefficients onto the stationarity margin
   theta_0 = project_theta_sigma_floor(theta_0, mdl, k);
   theta_0 = project_theta_P_bound(theta_0, mdl, k);
   theta_0 = project_theta_phi_margin(theta_0, mdl, k);
@@ -5860,15 +5998,17 @@ List MSARmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   int it = 1;
   double deltath = EMest_output["deltath"];
   arma::vec thl = EMest_output["thl"];
-  // convergence controls (ltol/conv/em_best_iterate may be absent for legacy direct callers)
+  // Convergence controls; without them the defaults are ltol = 1e-7, conv = "theta" and
+  // em_best_iterate = FALSE
   double ltol = optim_options.containsElementNamed("ltol") ? Rcpp::as<double>(optim_options["ltol"]) : 1e-7;
   std::string conv = optim_options.containsElementNamed("conv") ? Rcpp::as<std::string>(optim_options["conv"]) : "theta";
   bool best_iterate = optim_options.containsElementNamed("em_best_iterate") ? Rcpp::as<bool>(optim_options["em_best_iterate"]) : false;
   double inc_prev = arma::datum::nan, linf_prev = arma::datum::nan;
   int aitken_streak = 0;
-  // Track the best likelihood visited: the ergodic filter initialization makes the
-  // transition-probability update a generalized EM step, so single iterations can lose
-  // likelihood; with em_best_iterate the best visited iterate is returned.
+  // The filter starts from the ergodic probabilities of P, but the P update ignores that
+  // dependence, so it is not an exact M-step and a single iteration can lower the
+  // likelihood. The best likelihood visited is tracked; with em_best_iterate the best
+  // visited iterate is returned.
   arma::vec best_theta = theta_0;
   double best_ll = thl(0);
   double ll_seen = thl(0);
@@ -5943,7 +6083,9 @@ List MSARXmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   // ---------- Begin EM Algo
   // ----- Initial values
   List EMest_output;
-  // ----- Start from a feasible point w.r.t. the EM variance floor
+  // ----- Start from a feasible point: project the starting variances onto the variance
+  // constraint, the transition probabilities onto their lower bound and the AR
+  // coefficients onto the stationarity margin
   theta_0 = project_theta_sigma_floor(theta_0, mdl, k);
   theta_0 = project_theta_P_bound(theta_0, mdl, k);
   theta_0 = project_theta_phi_margin(theta_0, mdl, k);
@@ -5953,15 +6095,17 @@ List MSARXmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   int it = 1;
   double deltath = EMest_output["deltath"];
   arma::vec thl = EMest_output["thl"];
-  // convergence controls (ltol/conv/em_best_iterate may be absent for legacy direct callers)
+  // Convergence controls; without them the defaults are ltol = 1e-7, conv = "theta" and
+  // em_best_iterate = FALSE
   double ltol = optim_options.containsElementNamed("ltol") ? Rcpp::as<double>(optim_options["ltol"]) : 1e-7;
   std::string conv = optim_options.containsElementNamed("conv") ? Rcpp::as<std::string>(optim_options["conv"]) : "theta";
   bool best_iterate = optim_options.containsElementNamed("em_best_iterate") ? Rcpp::as<bool>(optim_options["em_best_iterate"]) : false;
   double inc_prev = arma::datum::nan, linf_prev = arma::datum::nan;
   int aitken_streak = 0;
-  // Track the best likelihood visited: the ergodic filter initialization makes the
-  // transition-probability update a generalized EM step, so single iterations can lose
-  // likelihood; with em_best_iterate the best visited iterate is returned.
+  // The filter starts from the ergodic probabilities of P, but the P update ignores that
+  // dependence, so it is not an exact M-step and a single iteration can lower the
+  // likelihood. The best likelihood visited is tracked; with em_best_iterate the best
+  // visited iterate is returned.
   arma::vec best_theta = theta_0;
   double best_ll = thl(0);
   double ll_seen = thl(0);
@@ -6037,7 +6181,8 @@ List MSVARmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   // ---------- Begin EM Algo
   // ----- Initial values
   List EMest_output;
-  // ----- Start from a feasible point w.r.t. the EM variance floor
+  // ----- Start from a feasible point: project the starting variances onto the variance
+  // constraint and the transition probabilities onto their lower bound
   theta_0 = project_theta_sigma_floor(theta_0, mdl, k);
   theta_0 = project_theta_P_bound(theta_0, mdl, k);
   EMest_output["theta"] = theta_0;  // initial values for parameters
@@ -6046,15 +6191,17 @@ List MSVARmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   int it = 1;
   double deltath = EMest_output["deltath"];
   arma::vec thl = EMest_output["thl"];
-  // convergence controls (ltol/conv/em_best_iterate may be absent for legacy direct callers)
+  // Convergence controls; without them the defaults are ltol = 1e-7, conv = "theta" and
+  // em_best_iterate = FALSE
   double ltol = optim_options.containsElementNamed("ltol") ? Rcpp::as<double>(optim_options["ltol"]) : 1e-7;
   std::string conv = optim_options.containsElementNamed("conv") ? Rcpp::as<std::string>(optim_options["conv"]) : "theta";
   bool best_iterate = optim_options.containsElementNamed("em_best_iterate") ? Rcpp::as<bool>(optim_options["em_best_iterate"]) : false;
   double inc_prev = arma::datum::nan, linf_prev = arma::datum::nan;
   int aitken_streak = 0;
-  // Track the best likelihood visited: the ergodic filter initialization makes the
-  // transition-probability update a generalized EM step, so single iterations can lose
-  // likelihood; with em_best_iterate the best visited iterate is returned.
+  // The filter starts from the ergodic probabilities of P, but the P update ignores that
+  // dependence, so it is not an exact M-step and a single iteration can lower the
+  // likelihood. The best likelihood visited is tracked; with em_best_iterate the best
+  // visited iterate is returned.
   arma::vec best_theta = theta_0;
   double best_ll = thl(0);
   double ll_seen = thl(0);
@@ -6128,7 +6275,8 @@ List MSVARXmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   // ---------- Begin EM Algo
   // ----- Initial values
   List EMest_output;
-  // ----- Start from a feasible point w.r.t. the EM variance floor
+  // ----- Start from a feasible point: project the starting variances onto the variance
+  // constraint and the transition probabilities onto their lower bound
   theta_0 = project_theta_sigma_floor(theta_0, mdl, k);
   theta_0 = project_theta_P_bound(theta_0, mdl, k);
   EMest_output["theta"] = theta_0;  // initial values for parameters
@@ -6137,15 +6285,17 @@ List MSVARXmdl_em(arma::vec theta_0, List mdl, int k, List optim_options){
   int it = 1;
   double deltath = EMest_output["deltath"];
   arma::vec thl = EMest_output["thl"];
-  // convergence controls (ltol/conv/em_best_iterate may be absent for legacy direct callers)
+  // Convergence controls; without them the defaults are ltol = 1e-7, conv = "theta" and
+  // em_best_iterate = FALSE
   double ltol = optim_options.containsElementNamed("ltol") ? Rcpp::as<double>(optim_options["ltol"]) : 1e-7;
   std::string conv = optim_options.containsElementNamed("conv") ? Rcpp::as<std::string>(optim_options["conv"]) : "theta";
   bool best_iterate = optim_options.containsElementNamed("em_best_iterate") ? Rcpp::as<bool>(optim_options["em_best_iterate"]) : false;
   double inc_prev = arma::datum::nan, linf_prev = arma::datum::nan;
   int aitken_streak = 0;
-  // Track the best likelihood visited: the ergodic filter initialization makes the
-  // transition-probability update a generalized EM step, so single iterations can lose
-  // likelihood; with em_best_iterate the best visited iterate is returned.
+  // The filter starts from the ergodic probabilities of P, but the P update ignores that
+  // dependence, so it is not an exact M-step and a single iteration can lower the
+  // likelihood. The best likelihood visited is tracked; with em_best_iterate the best
+  // visited iterate is returned.
   arma::vec best_theta = theta_0;
   double best_ll = thl(0);
   double ll_seen = thl(0);

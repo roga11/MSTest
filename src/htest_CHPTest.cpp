@@ -8,7 +8,7 @@ using namespace Rcpp;
 //
 // The nuisance direction h = (hu(1), 0, ..., 0, hu(2)) always has zero entries
 // at the AR-coefficient positions (Section 6.2 of CHP: "the other elements are
-// all set to be 0" -- phi is a nuisance parameter under H0 but is not itself
+// all set to be 0"; phi is a nuisance parameter under H0 but is not itself
 // tested for switching). Sandwiching any (mu, phi, sigma2)-indexed matrix by
 // such an h therefore only ever picks out its (mu, sigma2) block; the phi
 // cross-terms cancel identically regardless of their value. mu2t below is
@@ -50,12 +50,14 @@ ARfit ar_ols_fit(const arma::vec& Y, int p){
 }
 
 // ---- mu2t sandwich, per (rho, hu1, hu2), across the whole sample -----------
-// Recurrence follows Carrasco, Hu & Ploberger (2014), Section 6, eq. (3.3):
-//   self term (t) = ( hu'*M_t*hu + (hu.l_t)^2 ) / 2
-//   cross term (t > 1, i.e. Gauss's second sample point onward) accumulates
-//   an exponentially-weighted (by rho) sum of earlier scores.
-// mtmu, ltmu, mtmusig2, mtsig2, ltsig2 are all length nn (or mtmu a scalar);
-// with msvar = false, hu2 = 0 and the sigma2 terms drop out identically.
+// Carrasco, Hu & Ploberger (2014), eq. (3.3), as applied in their Section 6.2:
+//   self term (t)  = ( hu'*M_t*hu + (hu.l_t)^2 ) / 2, with l_t the score and M_t the
+//                    second derivative of the log density at t;
+//   cross term (t) = (hu.l_t) * sum_{s<t} rho^(t-s) (hu.l_s), from the second
+//                    observation on.
+// mtmu is a scalar; ltmu and ltsig2 have length nn; mtmusig2 and mtsig2 have length nn
+// when msvar = true and are empty otherwise. With msvar = false, hu2 = 0 and the sigma2
+// terms drop out.
 arma::vec mu2t_vec(double rho, double hu1, double hu2, double mtmu,
                    const arma::vec& ltmu, const arma::vec& mtmusig2,
                    const arma::vec& mtsig2, const arma::vec& ltsig2, int nn){
@@ -70,8 +72,8 @@ arma::vec mu2t_vec(double rho, double hu1, double hu2, double mtmu,
     }
     mu2t(t) = (mt + lt * lt) / 2.0;
   }
-  // cross term: xs(t) = rho * (xs(t-1) + l(t-1)) for t >= 2 (Gauss 1-indexed),
-  // with xs(1) preset to rho*l(0) and its contribution added at t = 1 only.
+  // Cross term: xs = sum_{s<t} rho^(t-s) l(s), updated recursively from t = 1
+  // (0-indexed).
   double xs = rho * l(0);
   if (nn > 1) mu2t(1) += l(1) * xs;
   for (int t = 2; t < nn; t++){
@@ -81,7 +83,7 @@ arma::vec mu2t_vec(double rho, double hu1, double hu2, double mtmu,
   return mu2t;
 }
 
-// sqrt(2*pi) * exp(z^2/2) * Phi(z), z = tspe - 1 -- the expTS integrand.
+// sqrt(2*pi) * exp(z^2/2) * Phi(z), z = tspe - 1: the expTS integrand.
 // Computed in log-space: for very negative z, exp(z^2/2) overflows to Inf
 // while Phi(z) underflows to 0, and the naive product evaluates to Inf*0 =
 // NaN even though the true limit is a small finite number (the two terms
@@ -108,7 +110,7 @@ arma::vec chp_stat_core(const arma::vec& resid, const arma::mat& x, double mu,
   for (int j = 0; j < nar; j++) ltphi.col(j) = (resid % (x.col(j) - mu)) / v2;
 
   // ltsig2 (the sigma2 score) is needed in the projection matrix ltmx below
-  // regardless of msvar -- CHP (2014), Remark 1, p. 770: epsilon-hat is the
+  // regardless of msvar. CHP (2014), Remark 1, p. 770: epsilon-hat is the
   // residual from projecting mu2t on the WHOLE score vector l_t^(1), including
   // the coefficients not under test. mtmusig2/mtsig2 (curvature terms) are only
   // needed for the mu2t sandwich itself, which only has a sigma2 component when
@@ -161,6 +163,9 @@ arma::vec chp_stat_core(const arma::vec& resid, const arma::mat& x, double mu,
     int idx = 0;
     for (int ih = 0; ih < 100; ih++){
       double hu1, hu2, sumsq;
+      // Random direction (hu1, hu2): a standard normal draw divided by its squared norm,
+      // as in the authors' Gauss code. Only its orientation matters: mu2t is quadratic in
+      // (hu1, hu2), so gamma_e and sqrt(esqe) scale alike and tspe does not change.
       do {
         arma::vec draw = arma::randn(2);
         sumsq = arma::as_scalar(draw.t() * draw);
