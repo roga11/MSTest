@@ -1100,6 +1100,78 @@ VARXmdl <- function(Y, p, Z, control = list()){
 }
 
 
+# Estimation of a Markov switching model from several starting values, used by
+# HMmdl(), MSARmdl(), MSARXmdl(), MSVARmdl() and MSVARXmdl().
+#
+# The starting values are, in this order, the vectors in 'extra_starts' (for
+# example the warm starts built from a fit of the null model) and then
+# 'n_random' vectors drawn by draw_start(). Each is passed to fit_start(). When
+# the estimation fails, a new vector is drawn and the estimation is repeated,
+# up to 'max_tries' estimations for that starting value; an extra start that
+# fails is thus replaced by a random one. Under "EM" an estimation fails when it
+# stops with an error or returns a log-likelihood or a parameter that is not
+# finite; under "MLE" when it stops with an error or returns NULL. The error
+# messages of failed estimations are printed. If every estimation from a
+# starting value fails, its last fit is kept (under "EM" possibly with a
+# log-likelihood that is not finite); if the last estimation stopped with an
+# error or returned NULL, the fit is recorded with log-likelihood -Inf.
+#
+# Returns 'best', the fit with the highest log-likelihood (with a single
+# starting value, its fit; if no log-likelihood is a number, the first fit,
+# with a warning), and 'all', the list of the fits of all starting values. Each
+# fit records the starting vector of its last estimation (theta_0) and the
+# number of estimations used (init_used).
+.fit_from_starts <- function(extra_starts, n_random, max_tries, method, draw_start, fit_start){
+  n_extra <- length(extra_starts)
+  n_total <- n_extra + n_random
+  fits <- list()
+  loglik <- matrix(-Inf, n_total, 1)
+  for (xi in 1:n_total){
+    tries <- 0
+    done <- FALSE
+    while ((done==FALSE) & (tries<max_tries)){
+      # the extra starting value at the first estimation, a random one afterwards
+      if ((xi <= n_extra) && (tries == 0)){
+        theta_0 <- extra_starts[[xi]]
+      }else{
+        theta_0 <- draw_start()
+      }
+      fit <- NULL
+      try(
+        fit <- fit_start(theta_0)
+      )
+      if (is.null(fit)){
+        done <- FALSE
+      }else if (method=="EM"){
+        done <- ((is.finite(fit$logLike)) & (all(is.finite(fit$theta))))
+      }else{
+        done <- TRUE
+      }
+      tries <- tries + 1
+    }
+    if (is.null(fit)) fit <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
+    fit$theta_0 <- theta_0
+    loglik[xi] <- fit$logLike
+    fit$init_used <- tries
+    fits[[xi]] <- fit
+  }
+  if (n_total==1){
+    best <- fit
+  }else{
+    xl <- which.max(loglik)
+    if (length(xl)==0){
+      # warn as the model function that called this one (sys.call(-1L)), so that
+      # the user sees, for example, "In MSARmdl(...)"
+      warning(simpleWarning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.", call = sys.call(-1L)))
+      best <- fits[[1]]
+    }else{
+      best <- fits[[xl]]
+    }
+  }
+  list(best = best, all = fits)
+}
+
+
 #' @title Hidden Markov model 
 #' 
 #' @description This function estimates a Hidden Markov model with \code{k} regimes.
@@ -1263,9 +1335,6 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # pre-define list and matrix length for results
-  output_all <- list(con$use_diff_init)
-  max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(Nmdl(Y, Z, init_control), "HMmdl", NCOL(Y))
@@ -1295,123 +1364,43 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   }
   # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
   # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see loop below).
+  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
   con$init_theta_extra <- Filter(function(th) all(is.finite(th)), con$init_theta_extra)
-  n_extra <- length(con$init_theta_extra)
-  n_init_total <- n_extra + con$use_diff_init
+  # ----- Settings read only by the MLE routine
+  if (con$method=="MLE"){
+    optim_options$mle_theta_low <- con$mle_theta_low
+    optim_options$mle_theta_upp <- con$mle_theta_upp
+    init_mdl$mle_variance_constraint <- con$mle_variance_constraint
+  }
   output_all <- list()
-  max_loglik <- matrix(-Inf, n_init_total, 1)
   if (is.null(con$init_theta)==TRUE){
-    if (con$method=="EM"){
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_HMmdl(init_mdl, k)
-          }
-          # ----- Estimate using EM algorithm and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- HMmdl_em(theta_0, init_mdl, k, optim_options)
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            logLike_tmp <- output_tmp$logLike
-            theta_tmp <- output_tmp$theta
-            converge_check <- ((is.finite(output_tmp$logLike)) & (all(is.finite(output_tmp$theta))))
-            init_used <- init_used + 1
-          }else{
-            converge_check <- FALSE
-            init_used <- init_used + 1
-          }
-        }
-        if (is.null(Z)){
-          output_tmp$betaZ <- NULL    
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }else if (con$method=="MLE"){
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_HMmdl(init_mdl, k)
-          }
-          # ----- Estimate using roptim and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- HMmdl_mle(theta_0, init_mdl, k, optim_options)  
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            converge_check <- TRUE
-          }else{
-            converge_check <- FALSE
-          }
-          init_used = init_used + 1
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        if (is.null(Z)){
-          output_tmp$betaZ <- NULL
-        }
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }
-    if (n_init_total==1){
-      output = output_tmp
-    }else{
-      xl = which.max(max_loglik)
-      if (length(xl)==0){
-        warning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.")
-        output <- output_all[[1]] 
-      }else{
-        output <- output_all[[xl]] 
-      }
-    }
+    # ----- Estimate from the extra starting values and from 'use_diff_init'
+    # random ones, and keep the fit with the highest log-likelihood
+    fit_start <- if (con$method=="EM") function(theta_0) HMmdl_em(theta_0, init_mdl, k, optim_options)
+                 else function(theta_0) HMmdl_mle(theta_0, init_mdl, k, optim_options)
+    fits <- .fit_from_starts(con$init_theta_extra, con$use_diff_init, con$maxit_converge, con$method,
+                             draw_start = function() initVals_HMmdl(init_mdl, k), fit_start = fit_start)
+    output <- fits$best
+    output_all <- fits$all
   }else{
+    # ----- Estimate from the starting values provided
     if (con$method=="EM"){
-      # ----- Estimate using EM algorithm and initial values provided
       output <- HMmdl_em(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
     }else if (con$method=="MLE"){
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using roptim and initial values provided 
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      output <- HMmdl_mle(con$init_theta, init_mdl, k, optim_options)  
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
+      output <- HMmdl_mle(con$init_theta, init_mdl, k, optim_options)
     }
-    # Without regressors the estimation routines return a placeholder betaZ;
-    # drop it as the multistart branches do, otherwise the parameter index
-    # vectors built below are too long and shifted.
-    if (is.null(Z)){
-      output$betaZ <- NULL
-    }
+    output$theta_0 <- con$init_theta
+    output$init_used <- 1
+  }
+  # Without regressors the estimation routines return a placeholder for the
+  # regressor coefficients; it is dropped, otherwise the parameter index
+  # vectors built below are too long and shifted.
+  if (is.null(Z)){
+    output$betaZ <- NULL
+    output_all <- lapply(output_all, function(fit){ fit$betaZ <- NULL; fit })
   }
   # ----- Obtain variables of interest
   q <- ncol(Y)
@@ -1696,9 +1685,6 @@ MSARmdl <- function(Y, p, k, control = list()){
   if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # pre-define list and matrix length for results
-  output_all <- list()
-  max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- ARmdl(Y, p = p, control = init_control)
@@ -1733,113 +1719,37 @@ MSARmdl <- function(Y, p, k, control = list()){
   }
   # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
   # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see loop below).
+  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
   con$init_theta_extra <- Filter(function(th) all(is.finite(th)), con$init_theta_extra)
-  n_extra <- length(con$init_theta_extra)
-  n_init_total <- n_extra + con$use_diff_init
+  # ----- Settings read only by the MLE routine
+  if (con$method=="MLE"){
+    optim_options$mle_theta_low <- con$mle_theta_low
+    optim_options$mle_theta_upp <- con$mle_theta_upp
+    init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
+    init_mdl$mle_variance_constraint <- con$mle_variance_constraint
+  }
   output_all <- list()
-  max_loglik <- matrix(-Inf, n_init_total, 1)
   if (is.null(con$init_theta)==TRUE){
-    if (con$method=="EM"){
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSARmdl(init_mdl, k)
-          }
-          # ----- Estimate using EM algorithm and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSARmdl_em(theta_0, init_mdl, k, optim_options)
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            logLike_tmp <- output_tmp$logLike
-            theta_tmp <- output_tmp$theta
-            converge_check <- ((is.finite(output_tmp$logLike)) & (all(is.finite(output_tmp$theta))))
-            init_used <- init_used + 1
-          }else{
-            converge_check <- FALSE
-            init_used <- init_used + 1
-          }
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }else if (con$method=="MLE"){
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSARmdl(init_mdl, k)
-          }
-          # ----- Estimate using roptim and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSARmdl_mle(theta_0, init_mdl, k, optim_options)  
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            converge_check <- TRUE
-          }else{
-            converge_check <- FALSE
-          }
-          init_used = init_used + 1
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }
-    if (n_init_total==1){
-      output <- output_tmp
-    }else{
-      xl = which.max(max_loglik)
-      if (length(xl)==0){
-        warning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.")
-        output <- output_all[[1]]
-      }else{
-        output <- output_all[[xl]]
-      }
-    }
+    # ----- Estimate from the extra starting values and from 'use_diff_init'
+    # random ones, and keep the fit with the highest log-likelihood
+    fit_start <- if (con$method=="EM") function(theta_0) MSARmdl_em(theta_0, init_mdl, k, optim_options)
+                 else function(theta_0) MSARmdl_mle(theta_0, init_mdl, k, optim_options)
+    fits <- .fit_from_starts(con$init_theta_extra, con$use_diff_init, con$maxit_converge, con$method,
+                             draw_start = function() initVals_MSARmdl(init_mdl, k), fit_start = fit_start)
+    output <- fits$best
+    output_all <- fits$all
   }else{
+    # ----- Estimate from the starting values provided
     if (con$method=="EM"){
-      # ----- Estimate using EM algorithm and initial values provided
       output <- MSARmdl_em(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1
     }else if (con$method=="MLE"){
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using roptim and initial values provided
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
       output <- MSARmdl_mle(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1
     }
+    output$theta_0 <- con$init_theta
+    output$init_used <- 1
   }
   if (is.null(output$mu)) {
     stop("MSARmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
@@ -2098,9 +2008,6 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # pre-define list and matrix length for results
-  output_all <- list()
-  max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- ARXmdl(Y, p = p, Z = Z, control = init_control)
@@ -2135,113 +2042,38 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   }
   # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
   # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see loop below).
+  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
   con$init_theta_extra <- Filter(function(th) all(is.finite(th)), con$init_theta_extra)
-  n_extra <- length(con$init_theta_extra)
-  n_init_total <- n_extra + con$use_diff_init
+  # ----- Settings read only by the MLE routine
+  if (con$method=="MLE"){
+    optim_options$mle_theta_low <- con$mle_theta_low
+    optim_options$mle_theta_upp <- con$mle_theta_upp
+    init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
+    init_mdl$mle_variance_constraint <- con$mle_variance_constraint
+  }
   output_all <- list()
-  max_loglik <- matrix(-Inf, n_init_total, 1)
   if (is.null(con$init_theta)==TRUE){
-    if (con$method=="EM"){
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSARXmdl(init_mdl, k)
-          }
-          # ----- Estimate using EM algorithm and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSARXmdl_em(theta_0, init_mdl, k, optim_options)
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            logLike_tmp <- output_tmp$logLike
-            theta_tmp <- output_tmp$theta
-            converge_check <- ((is.finite(output_tmp$logLike)) & (all(is.finite(output_tmp$theta))))
-            init_used <- init_used + 1
-          }else{
-            converge_check <- FALSE
-            init_used <- init_used + 1
-          }
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }else if (con$method=="MLE"){
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSARXmdl(init_mdl, k)
-          }
-          # ----- Estimate using roptim and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSARmdl_mle(theta_0, init_mdl, k, optim_options)  
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            converge_check <- TRUE
-          }else{
-            converge_check <- FALSE
-          }
-          init_used = init_used + 1
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }
-    if (n_init_total==1){
-      output <- output_tmp
-    }else{
-      xl = which.max(max_loglik)
-      if (length(xl)==0){
-        warning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.")
-        output <- output_all[[1]]
-      }else{
-        output <- output_all[[xl]] 
-      }
-    }
+    # ----- Estimate from the extra starting values and from 'use_diff_init'
+    # random ones, and keep the fit with the highest log-likelihood
+    # there is no MSARXmdl_mle(): MSARmdl_mle() is the MLE routine of both classes
+    fit_start <- if (con$method=="EM") function(theta_0) MSARXmdl_em(theta_0, init_mdl, k, optim_options)
+                 else function(theta_0) MSARmdl_mle(theta_0, init_mdl, k, optim_options)
+    fits <- .fit_from_starts(con$init_theta_extra, con$use_diff_init, con$maxit_converge, con$method,
+                             draw_start = function() initVals_MSARXmdl(init_mdl, k), fit_start = fit_start)
+    output <- fits$best
+    output_all <- fits$all
   }else{
+    # ----- Estimate from the starting values provided
     if (con$method=="EM"){
-      # ----- Estimate using EM algorithm and initial values provided
       output <- MSARXmdl_em(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
     }else if (con$method=="MLE"){
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using roptim and initial values provided 
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      output <- MSARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
+      output <- MSARmdl_mle(con$init_theta, init_mdl, k, optim_options)
     }
+    output$theta_0 <- con$init_theta
+    output$init_used <- 1
   }
   if (is.null(output$mu)) {
     stop("MSARXmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
@@ -2490,9 +2322,6 @@ MSVARmdl <- function(Y, p, k, control = list()){
   if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # pre-define list and matrix length for results
-  output_all <- list()
-  max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(VARmdl(Y, p = p, control = init_control), "MSVARmdl", NCOL(Y))
@@ -2524,113 +2353,37 @@ MSVARmdl <- function(Y, p, k, control = list()){
   }
   # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
   # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see loop below).
+  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
   con$init_theta_extra <- Filter(function(th) all(is.finite(th)), con$init_theta_extra)
-  n_extra <- length(con$init_theta_extra)
-  n_init_total <- n_extra + con$use_diff_init
+  # ----- Settings read only by the MLE routine
+  if (con$method=="MLE"){
+    optim_options$mle_theta_low <- con$mle_theta_low
+    optim_options$mle_theta_upp <- con$mle_theta_upp
+    init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
+    init_mdl$mle_variance_constraint <- con$mle_variance_constraint
+  }
   output_all <- list()
-  max_loglik <- matrix(-Inf, n_init_total, 1)
   if (is.null(con$init_theta)==TRUE){
-    if (con$method=="EM"){
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSVARmdl(init_mdl, k)
-          }
-          # ----- Estimate using EM algorithm and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSVARmdl_em(theta_0, init_mdl, k, optim_options)
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            logLike_tmp <- output_tmp$logLike
-            theta_tmp <- output_tmp$theta
-            converge_check <- ((is.finite(output_tmp$logLike)) & (all(is.finite(output_tmp$theta))))
-            init_used <- init_used + 1
-          }else{
-            converge_check <- FALSE
-            init_used <- init_used + 1
-          }
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }else if (con$method=="MLE"){
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSVARmdl(init_mdl, k)
-          }
-          # ----- Estimate using roptim and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSVARmdl_mle(theta_0, init_mdl, k, optim_options)  
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            converge_check <- TRUE
-          }else{
-            converge_check <- FALSE
-          }
-          init_used = init_used + 1
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }
-    if (n_init_total==1){
-      output = output_tmp
-    }else{
-      xl = which.max(max_loglik)
-      if (length(xl)==0){
-        warning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.")
-        output <- output_all[[1]]
-      }else{
-        output <- output_all[[xl]] 
-      }
-    }
+    # ----- Estimate from the extra starting values and from 'use_diff_init'
+    # random ones, and keep the fit with the highest log-likelihood
+    fit_start <- if (con$method=="EM") function(theta_0) MSVARmdl_em(theta_0, init_mdl, k, optim_options)
+                 else function(theta_0) MSVARmdl_mle(theta_0, init_mdl, k, optim_options)
+    fits <- .fit_from_starts(con$init_theta_extra, con$use_diff_init, con$maxit_converge, con$method,
+                             draw_start = function() initVals_MSVARmdl(init_mdl, k), fit_start = fit_start)
+    output <- fits$best
+    output_all <- fits$all
   }else{
+    # ----- Estimate from the starting values provided
     if (con$method=="EM"){
-      # ----- Estimate using EM algorithm and initial values provided
       output <- MSVARmdl_em(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
     }else if (con$method=="MLE"){
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using roptim and initial values provided 
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
+      output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)
     }
+    output$theta_0 <- con$init_theta
+    output$init_used <- 1
   }
   q <- ncol(Y)
   if (is.null(output$mu)) {
@@ -2889,9 +2642,6 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   if (!is.null(con$maxit_converge) && !isTRUE(con$maxit_converge >= 1)) stop("'maxit_converge' must be an integer >= 1.")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # pre-define list and matrix length for results
-  output_all <- list()
-  max_loglik <- matrix(-Inf, con$use_diff_init, 1)
   # ---------- Estimate linear model to use for initial values & transformed series
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(VARXmdl(Y, p = p, Z = Z, control = init_control), "MSVARXmdl", NCOL(Y))
@@ -2923,113 +2673,38 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   }
   # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
   # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see loop below).
+  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
   con$init_theta_extra <- Filter(function(th) all(is.finite(th)), con$init_theta_extra)
-  n_extra <- length(con$init_theta_extra)
-  n_init_total <- n_extra + con$use_diff_init
+  # ----- Settings read only by the MLE routine
+  if (con$method=="MLE"){
+    optim_options$mle_theta_low <- con$mle_theta_low
+    optim_options$mle_theta_upp <- con$mle_theta_upp
+    init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
+    init_mdl$mle_variance_constraint <- con$mle_variance_constraint
+  }
   output_all <- list()
-  max_loglik <- matrix(-Inf, n_init_total, 1)
   if (is.null(con$init_theta)==TRUE){
-    if (con$method=="EM"){
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSVARXmdl(init_mdl, k)
-          }
-          # ----- Estimate using EM algorithm and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSVARXmdl_em(theta_0, init_mdl, k, optim_options)
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            logLike_tmp <- output_tmp$logLike
-            theta_tmp <- output_tmp$theta
-            converge_check <- ((is.finite(output_tmp$logLike)) & (all(is.finite(output_tmp$theta))))
-            init_used <- init_used + 1
-          }else{
-            converge_check <- FALSE
-            init_used <- init_used + 1
-          }
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }else if (con$method=="MLE"){
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using 'use_diff_init' different initial values
-      for (xi in 1:n_init_total){
-        init_used <- 0
-        converge_check <- FALSE
-        while ((converge_check==FALSE) & (init_used<con$maxit_converge)){
-          # ----- Initial values (deterministic extra starts first; random on retry)
-          if ((xi <= n_extra) && (init_used == 0)){
-            theta_0 <- con$init_theta_extra[[xi]]
-          }else{
-            theta_0 <- initVals_MSVARXmdl(init_mdl, k)
-          }
-          # ----- Estimate using roptim and initial values provided
-          output_tmp <- NULL
-          try(
-            output_tmp <- MSVARmdl_mle(theta_0, init_mdl, k, optim_options)  
-          )
-          # ----- Convergence check
-          if (is.null(output_tmp)==FALSE){
-            converge_check <- TRUE
-          }else{
-            converge_check <- FALSE
-          }
-          init_used = init_used + 1
-        }
-        if (is.null(output_tmp)) output_tmp <- list(logLike=-Inf, theta=rep(NA_real_, length(theta_0)))
-        output_tmp$theta_0 <- theta_0
-        max_loglik[xi] <- output_tmp$logLike
-        output_tmp$init_used <- init_used
-        output_all[[xi]] <- output_tmp
-      }
-    }
-    if (n_init_total==1){
-      output = output_tmp
-    }else{
-      xl = which.max(max_loglik)
-      if (length(xl)==0){
-        warning("Model(s) did not converge. Use higher 'use_diff_init' or 'maxit_converge'.")
-        output <- output_all[[1]]
-      }else{
-        output <- output_all[[xl]] 
-      }
-    }
+    # ----- Estimate from the extra starting values and from 'use_diff_init'
+    # random ones, and keep the fit with the highest log-likelihood
+    # there is no MSVARXmdl_mle(): MSVARmdl_mle() is the MLE routine of both classes
+    fit_start <- if (con$method=="EM") function(theta_0) MSVARXmdl_em(theta_0, init_mdl, k, optim_options)
+                 else function(theta_0) MSVARmdl_mle(theta_0, init_mdl, k, optim_options)
+    fits <- .fit_from_starts(con$init_theta_extra, con$use_diff_init, con$maxit_converge, con$method,
+                             draw_start = function() initVals_MSVARXmdl(init_mdl, k), fit_start = fit_start)
+    output <- fits$best
+    output_all <- fits$all
   }else{
+    # ----- Estimate from the starting values provided
     if (con$method=="EM"){
-      # ----- Estimate using EM algorithm and initial values provided
       output <- MSVARXmdl_em(con$init_theta, init_mdl, k, optim_options)
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
     }else if (con$method=="MLE"){
-      init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
-      init_mdl$mle_variance_constraint <- con$mle_variance_constraint
-      # ----- Estimate using roptim and initial values provided 
-      optim_options$mle_theta_low <- con$mle_theta_low
-      optim_options$mle_theta_upp <- con$mle_theta_upp
-      output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)  
-      output$theta_0 <- con$init_theta
-      output$init_used <- 1  
+      output <- MSVARmdl_mle(con$init_theta, init_mdl, k, optim_options)
     }
+    output$theta_0 <- con$init_theta
+    output$init_used <- 1
   }
   q <- ncol(Y)
   if (is.null(output$mu)) {
