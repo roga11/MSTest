@@ -1648,7 +1648,6 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     ineq_constraint <- c(Pvec, 1-Pvec)
     if (mle_variance_constraint>=0){
       Nsig <- (q*(q+1))/2
-      eigen_vals <- c()
       # theta layout: [mu, betaZ (if exog), vech(sigma) x regimes, vec(P)]; the
       # selector must skip betaZ and cover the full theta length (a short logical
       # mask would be recycled by R into the P block)
@@ -1977,7 +1976,6 @@ MSVARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
     }
     if (mle_variance_constraint>=0){
       # eigen values of covariance matrices
-      eigen_vals <- c()
       sig <- theta[c(rep(0, q + q*(k-1)*msmu + phi_len + length(betaZ)), rep(1, Nsig + Nsig*(k-1)*msvar), rep(0, k*k))==1]
       mats <- if (msvar==TRUE){
         lapply(1:k, function(xk) covar_unvech(sig[(Nsig*(xk-1)+1):(Nsig*(xk-1)+Nsig)], q))
