@@ -23,4 +23,7 @@ A list with the following elements:
 \description{
 This is a method for the function \code{predict()} for objects of the class \code{HMmdl}.
 }
+\details{
+Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
+}
 \keyword{internal}

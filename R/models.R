@@ -448,11 +448,13 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   if (is.null(Z)==TRUE){
     names(out$theta) <- c(paste0("mu_",(1:q)), paste0("sig_",covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q)))))
   }else{
-    betaZ_n_tmp <- expand.grid(1:ncol(Z),1:q)
+    # in theta the regressor coefficients follow regressor by regressor, one per
+    # series; the name is x_<regressor>,<series>
+    betaZ_n_tmp <- expand.grid(1:q,1:ncol(Z))
     if (q==1){
       betaZ_names <- paste0("x_",1:(length(beta)-q))  
     }else{
-      betaZ_names <- paste0("x_",paste0(betaZ_n_tmp[,1],",",betaZ_n_tmp[,2]))
+      betaZ_names <- paste0("x_",paste0(betaZ_n_tmp[,2],",",betaZ_n_tmp[,1]))
     }
     names(out$theta) <- c(paste0("mu_",(1:q)), betaZ_names,paste0("sig_",covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q)))))  
   }
@@ -2548,15 +2550,16 @@ MSVARmdl <- function(Y, p, k, control = list()){
   if (con$msmu==FALSE){
     output$mu     <- .theta_mu_kq(output$theta, k, q, con$msmu)
   }
-  # 'inter', one row per regime: the first q entries of
-  # (I - F) (mu_j', 0, ..., 0)', with F the companion matrix. 'beta' has one
-  # list entry per regime: 'inter', then the autoregressive coefficients.
+  # Intercept of each regime, the one the process would have if it stayed in
+  # that regime: (I - Phi_1 - ... - Phi_p) mu_j, computed as the first q entries
+  # of (I - F) (mu_j', ..., mu_j')', with F the companion matrix. 'beta' has one
+  # list entry per regime: intercept, then the autoregressive coefficients.
   output$Fmat    <- companionMat(output$phi, p, q)
   inter <- matrix(0,k,q)
   beta <- list()
   stdev <- list()
   for(xk in 1:k){
-    nu_tmp <- (diag(q*p)-output$Fmat)%*%as.matrix(c(output$mu[xk,],rep(0,q*(p-1))))
+    nu_tmp <- (diag(q*p)-output$Fmat)%*%as.matrix(rep(output$mu[xk,],p))
     inter[xk,] <- nu_tmp[(1:(q))]
     beta[[xk]] <- rbind(inter[xk,],t(output$phi))
     stdev[[xk]] = diag(sqrt(diag(output$sigma[[xk]])))
@@ -2905,17 +2908,20 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   if (con$msmu==FALSE){
     output$mu     <- .theta_mu_kq(output$theta, k, q, con$msmu)
   }
-  # 'inter', one row per regime: the first q entries of
-  # (I - F) (mu_j', 0, ..., 0)', with F the companion matrix. 'beta' has one
-  # list entry per regime: 'inter', then the autoregressive coefficients,
-  # then the regressor coefficients.
+  # Intercept of each regime, the one the process would have if it stayed in
+  # that regime: (I - Phi_1 - ... - Phi_p) mu_j, computed as the first q entries
+  # of (I - F) (mu_j', ..., mu_j')' with F the companion matrix, minus the
+  # regressor term at the mean of the regressors (rows p+1..T, those used in
+  # the estimation). 'beta' has one list entry per regime: intercept,
+  # autoregressive coefficients, regressor coefficients.
   output$Fmat    <- companionMat(output$phi, p, q)
+  Zbar  <- as.matrix(colMeans(Z[(p+1):(init_mdl$n+p),,drop=F]))
   inter <- matrix(0,k,q)
   beta <- list()
   stdev <- list()
   for(xk in 1:k){
-    nu_tmp <- (diag(q*p)-output$Fmat)%*%as.matrix(c(output$mu[xk,],rep(0,q*(p-1))))
-    inter[xk,] <- nu_tmp[(1:(q))]
+    nu_tmp <- (diag(q*p)-output$Fmat)%*%as.matrix(rep(output$mu[xk,],p))
+    inter[xk,] <- nu_tmp[(1:(q))] - c(crossprod(output$betaZ, Zbar))
     beta[[xk]] <- rbind(inter[xk,],t(output$phi),output$betaZ)
     stdev[[xk]] = diag(sqrt(diag(output$sigma[[xk]])))
   }

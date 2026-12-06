@@ -559,8 +559,15 @@ thetaSE <- function(mdl){
     qz <- length(s_z)
     if (qz >= 1L && length(x_pos) == qz * q){
       n0 <- seq_along(x_pos) - 1L
-      eq <- n0 %/% qz + 1L
-      zm <- n0 %% qz + 1L
+      if (inherits(mdl, "Nmdl")){
+        # Nmdl orders them regressor by regressor, one per series
+        eq <- n0 %% q + 1L
+        zm <- n0 %/% q + 1L
+      }else{
+        # the other classes order them series by series, one per regressor
+        eq <- n0 %/% qz + 1L
+        zm <- n0 %% qz + 1L
+      }
       out <- set_min(out, x_pos, 1e-3 * s_e[eq] / s_z[zm])
     }
   }

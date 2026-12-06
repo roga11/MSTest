@@ -15,6 +15,28 @@
   to stop with an error that named no setting, and a value such as `2.5` was
   silently read as `2`. `use_diff_init_sim` in the testing functions is
   checked the same way.
+* `predict()`: forecasts more than one period ahead were wrong. The powers of
+  the transition matrix and of the autoregressive companion matrix were taken
+  entry by entry instead of as matrix powers. This affected every Markov
+  switching model, and the one-regime models with two or more lags or several
+  series. In the models with lags the forecasts also started one period too
+  early (the first forecast was the fitted value of the last observation), and
+  with two or more lags in a Markov switching model the past observations were
+  paired with the regime probabilities of the wrong dates. Forecasts now start
+  after the last observation. With exogenous regressors, the regressors are
+  held at their means over the observations used in the estimation (now stated
+  in the help). `predict()` also stopped with an error for a `VARmdl` fit and
+  for an `Nmdl` fit with several series; both now work.
+* `MSVARmdl()` and `MSVARXmdl()`: with two or more lags the reported regime
+  intercepts (`intercept`, and through them `beta` and `fitted`) used only the
+  first lag's coefficient matrix. `MSVARXmdl()`: the intercepts now account for
+  the regressors, as in `MSARXmdl()`, and the fitted values include the
+  regressor term. The fitted values of `HMmdl()` with regressors now include
+  the regressor term as well. Estimates, log-likelihoods and tests are
+  unaffected.
+* `Nmdl()` with several series and several regressors: the names of the
+  regressor coefficients in `theta` did not match their order. The values are
+  unchanged.
 
 # MSTest 0.1.9.9020
 

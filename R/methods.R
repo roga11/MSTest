@@ -152,6 +152,11 @@ fitted.HMmdl <- function(object, ...){
   for( xk in 1:object$k){
     fittedvals <- fittedvals + object$St[,xk] * matrix(1, object$n, 1)%*%t(as.matrix(object$mu[xk,]))  
   }
+  # with regressors: regime intercepts and the regressor term, in place of the
+  # regime means (the means are those at the mean of the regressors)
+  if (!is.null(object$betaZ)){
+    fittedvals <- object$St%*%object$intercept + object$Z%*%object$betaZ
+  }
   return(fittedvals)
 }
 
@@ -204,8 +209,12 @@ fitted.MSVARmdl <- function(object, ...){
   fittedvals <- matrix(0,object$n,object$q)
   for( xk in 1:object$k){
     fittedvals <- fittedvals + 
-      object$St[,xk] * (matrix(1, object$n, 1)%*%t(as.matrix(object$inter[xk,])) + 
+      object$St[,xk] * (matrix(1, object$n, 1)%*%t(as.matrix(object$intercept[xk,])) + 
       object$x%*%t(object$phi))
+  }
+  # regressor term (the same in every regime)
+  if (!is.null(object$betaZ)){
+    fittedvals <- fittedvals + object$Z%*%object$betaZ
   }
   return(fittedvals)
 }
@@ -1814,6 +1823,7 @@ summary.aURdiffMMCTest <- function(object, digits = getOption("digits"), ...){
 #' 
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return a \code{(h x q)} matrix with predicted value values.
 #' 
@@ -1822,7 +1832,7 @@ summary.aURdiffMMCTest <- function(object, digits = getOption("digits"), ...){
 #' @export
 predict.Nmdl <- function(object, ..., h = 10){
   # E[Y(t+h)|It]
-  predictvals <- matrix(1,h,1)%*%t(as.matrix(object$mu))
+  predictvals <- matrix(1,h,1)%*%matrix(object$mu, nrow = 1)
   return(predictvals)
 }
 
@@ -1832,6 +1842,7 @@ predict.Nmdl <- function(object, ..., h = 10){
 #' 
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return a \code{(h x q)} matrix with predicted value values.
 #' 
@@ -1839,18 +1850,18 @@ predict.Nmdl <- function(object, ..., h = 10){
 #' 
 #' @export
 predict.ARmdl <- function(object, ..., h = 10){
-  Fmat <- companionMat(c(object$phi), object$p, object$q) # Companion matrix
-  if (object$p>1){ # Elimination vector
-    Mn <- cbind(diag(object$q),matrix(0,object$q,object$q*(object$p-1)))
-  }else if (object$p==1){
-    Mn <- diag(object$q)
-  }
-  # E[Y(t)-mu|It]
-  Yt <- t(object$x[object$n,,drop=F]) - c(object$mu)
-  # E[Y(t+h)|It]
-  predictvals <- matrix(0,h,object$q)
+  p <- object$p
+  n <- object$n
+  mu <- c(object$mu)
+  Fmat <- companionMat(c(object$phi), p, 1) # companion matrix
+  # last p observations, most recent first, in deviation from the mean
+  Yt <- c(object$y[n,], object$x[n, seq_len(p-1)]) - mu
+  # E[Y(T+h)|I(T)] = mu + first entry of F^h Yt
+  predictvals <- matrix(0,h,1)
+  Fh <- diag(p)
   for (xh in 1:h){
-    predictvals[xh,] <- object$mu + Mn%*%((Fmat^xh)%*%Yt)
+    Fh <- Fh%*%Fmat
+    predictvals[xh,] <- mu + (Fh%*%Yt)[1]
   }
   return(predictvals)
 }
@@ -1862,6 +1873,7 @@ predict.ARmdl <- function(object, ..., h = 10){
 #' 
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return a \code{(h x q)} matrix with predicted value values.
 #' 
@@ -1869,17 +1881,18 @@ predict.ARmdl <- function(object, ..., h = 10){
 #' 
 #' @export
 predict.VARmdl <- function(object, ..., h = 10){
-  if (object$p>1){ # Elimination vector
-    Mn <- cbind(diag(object$q),matrix(0,object$q,object$q*(object$p-1)))
-  }else if (object$p==1){
-    Mn <- diag(object$q)
-  }
-  # E[Y(t)-mu|It]
-  Yt <- t(object$x[object$n,,drop=F]) - rep(object$mu,object$p)
-  # E[Y(t+h)|It]
-  predictvals <- matrix(0,h,object$q)
+  p <- object$p
+  q <- object$q
+  n <- object$n
+  mu <- c(object$mu)
+  # last p observations, most recent first, in deviation from the mean
+  Yt <- c(object$y[n,], object$x[n, seq_len(q*(p-1))]) - rep(mu, p)
+  # E[Y(T+h)|I(T)] = mu + first q entries of F^h Yt
+  predictvals <- matrix(0,h,q)
+  Fh <- diag(q*p)
   for (xh in 1:h){
-    predictvals[xh,] <- object$mu + Mn%*%((object$Fmat^xh)%*%Yt)
+    Fh <- Fh%*%object$Fmat
+    predictvals[xh,] <- mu + (Fh%*%Yt)[seq_len(q)]
   }
   return(predictvals)
 }
@@ -1891,6 +1904,7 @@ predict.VARmdl <- function(object, ..., h = 10){
 #'
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return A list with the following elements:
 #' \itemize{
@@ -1902,15 +1916,17 @@ predict.VARmdl <- function(object, ..., h = 10){
 #' 
 #' @export
 predict.HMmdl <- function(object, ..., h = 10){
-  muy <- crossprod(object$mu,object$pinf) # long-run mean of process
-  # E[Y(t+h)|It]
+  # regime probabilities at the last observation
+  xi <- t(object$St[object$n,,drop=F])
+  # E[Y(T+h)|I(T)] = mu' P^h xi
   predictvals <- matrix(0,h,object$q)
   predictxis <- matrix(0,h,object$k)
+  Ph <- diag(object$k)
   for (xh in 1:h){
-    predictxis_tmp <- object$pinf + (object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf)
-    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # normalized to sum to 1 (needed due to precision issue). 
-    predictvals[xh,] <- muy + 
-      crossprod(object$mu,(object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf))
+    Ph <- Ph%*%object$P
+    predictxis_tmp <- Ph%*%xi
+    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # sums to 1 up to rounding error
+    predictvals[xh,] <- crossprod(object$mu, predictxis_tmp)
   }
   return(list(predict = predictvals, predictSt = predictxis))
 }
@@ -1921,6 +1937,7 @@ predict.HMmdl <- function(object, ..., h = 10){
 #'
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return A list with the following elements:
 #' \itemize{
@@ -1932,24 +1949,27 @@ predict.HMmdl <- function(object, ..., h = 10){
 #' 
 #' @export
 predict.MSARmdl <- function(object, ..., h = 10){
-  Fmat <- companionMat(c(object$phi), object$p, object$q) # Companion matrix
-  if (object$p>1){ # Elimination vector
-    Mn <- cbind(diag(object$q),matrix(0,object$q,object$q*(object$p-1)))
-  }else if (object$p==1){
-    Mn <- diag(object$q)
-  }
-  muy <- crossprod(object$mu,object$pinf) # long-run mean of process
-  # E[Y(t)-mu|It]
-  Yt <- t(object$x[object$n,,drop=F]) - t(t(object$mu)%*%t(object$St[(object$n-object$p+1):object$n,,drop=F]))
-  # E[Y(t+h)|It]
-  predictvals <- matrix(0,h,object$q)
+  p <- object$p
+  q <- object$q
+  n <- object$n
+  Fmat <- companionMat(c(object$phi), p, q) # companion matrix
+  # regime probabilities at the last observation
+  xi <- t(object$St[n,,drop=F])
+  # last p observations, most recent first, each in deviation from the expected
+  # mean of its date given the sample (smoothed regime probabilities)
+  mu_last <- c(t(object$mu)%*%t(object$St[n:(n-p+1),,drop=F]))
+  Yt <- c(object$y[n,], object$x[n, seq_len(q*(p-1))]) - mu_last
+  # E[Y(T+h)|I(T)] = mu' P^h xi + first q entries of F^h Yt
+  predictvals <- matrix(0,h,q)
   predictxis <- matrix(0,h,object$k)
+  Ph <- diag(object$k)
+  Fh <- diag(q*p)
   for (xh in 1:h){
-    predictxis_tmp <- object$pinf + (object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf)
-    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # normalized to sum to 1 (needed due to precision issue). 
-    predictvals[xh,] <- muy + 
-      crossprod(object$mu,(object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf)) + 
-      Mn%*%((Fmat^xh)%*%Yt)
+    Ph <- Ph%*%object$P
+    Fh <- Fh%*%Fmat
+    predictxis_tmp <- Ph%*%xi
+    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # sums to 1 up to rounding error
+    predictvals[xh,] <- crossprod(object$mu, predictxis_tmp) + (Fh%*%Yt)[seq_len(q)]
   }
   return(list(predict = predictvals, predictSt = predictxis))
 }
@@ -1961,6 +1981,7 @@ predict.MSARmdl <- function(object, ..., h = 10){
 #'
 #' @inheritParams stats::predict
 #' @param h max number of prediction periods
+#' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
 #' @return A list with the following elements:
 #' \itemize{
@@ -1972,23 +1993,27 @@ predict.MSARmdl <- function(object, ..., h = 10){
 #' 
 #' @export
 predict.MSVARmdl <- function(object, ..., h = 10){
-  if (object$p>1){ # Elimination vector
-    Mn <- cbind(diag(object$q),matrix(0,object$q,object$q*(object$p-1)))
-  }else if (object$p==1){
-    Mn <- diag(object$q)
-  }
-  muy <- crossprod(object$mu,object$pinf) # long-run mean of process
-  # E[Y(t)-mu|It]
-  Yt <- t(object$x[object$n,,drop=F] - c(t(object$mu)%*%t(object$St[(object$n-object$p+1):object$n,,drop=F])))
-  # E[Y(t+h)|It]
-  predictvals <- matrix(0,h,object$q)
+  p <- object$p
+  q <- object$q
+  n <- object$n
+  Fmat <- object$Fmat # companion matrix
+  # regime probabilities at the last observation
+  xi <- t(object$St[n,,drop=F])
+  # last p observations, most recent first, each in deviation from the expected
+  # mean of its date given the sample (smoothed regime probabilities)
+  mu_last <- c(t(object$mu)%*%t(object$St[n:(n-p+1),,drop=F]))
+  Yt <- c(object$y[n,], object$x[n, seq_len(q*(p-1))]) - mu_last
+  # E[Y(T+h)|I(T)] = mu' P^h xi + first q entries of F^h Yt
+  predictvals <- matrix(0,h,q)
   predictxis <- matrix(0,h,object$k)
+  Ph <- diag(object$k)
+  Fh <- diag(q*p)
   for (xh in 1:h){
-    predictxis_tmp <- object$pinf + (object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf)
-    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # normalized to sum to 1 (needed due to precision issue). 
-    predictvals[xh,] <- muy + 
-      crossprod(object$mu,(object$P^xh)%*%(t(object$St[object$n,,drop=F])-object$pinf)) + 
-      Mn%*%((object$Fmat^xh)%*%Yt)
+    Ph <- Ph%*%object$P
+    Fh <- Fh%*%Fmat
+    predictxis_tmp <- Ph%*%xi
+    predictxis[xh,] <- predictxis_tmp/sum(predictxis_tmp) # sums to 1 up to rounding error
+    predictvals[xh,] <- crossprod(object$mu, predictxis_tmp) + (Fh%*%Yt)[seq_len(q)]
   }
   return(list(predict = predictvals, predictSt = predictxis))
 }
