@@ -213,3 +213,42 @@ test_that("forecasts and fitted values with regressors", {
   expect_equal(predict(nm, h = 3), matrix(nm$mu, 3, 2, byrow = TRUE))
   expect_equal(predict(Nmdl(Y, Z = Z, control = list(getSE = FALSE)), h = 2)[1, ], colMeans(Y), tolerance = 1e-10)
 })
+
+test_that("with a switching mean, fitted value plus residual is the observation, and equals the model equation averaged over the regimes", {
+  set.seed(8109)
+  n <- 240; P <- cbind(c(.9, .1), c(.2, .8)); Z <- matrix(rnorm(2 * n, mean = 2), n, 2)
+  y1 <- simuMSAR(list(n = n, mu = c(-1, 3), sigma = c(1, 2), phi = c(0.5, 0.2), k = 2, P = P))$y
+  Y2 <- simuMSVAR(list(n = n, p = 2, q = 2, k = 2, mu = rbind(c(-1, 2), c(3, 0)),
+                       sigma = list(diag(2), 2 * diag(2)),
+                       phi = cbind(diag(0.4, 2), diag(0.2, 2)), P = P))$y
+  B1 <- c(1, -1); B2 <- matrix(c(1, -1, 0.5, 2), 2)
+  # mean of each date given its past: the regime mean of the date plus the lag
+  # coefficients times the lagged deviations, each date with its own smoothed
+  # probabilities (and the regressors in deviation from their means). The
+  # first p rows are left out: the probabilities of their lagged dates are
+  # not stored.
+  eq <- function(m, Zm = NULL){
+    nn <- m$n; q <- m$q; t <- 3:nn; mu_t <- m$St %*% m$mu       # n x q
+    phi <- if (q == 1) matrix(m$phi, nrow = 1) else m$phi
+    dev <- m$y - mu_t
+    out <- mu_t[t, , drop = FALSE] + dev[t - 1, , drop = FALSE] %*% t(phi[, 1:q, drop = FALSE]) +
+           dev[t - 2, , drop = FALSE] %*% t(phi[, q + 1:q, drop = FALSE])
+    if (!is.null(Zm)) out <- out + sweep(Zm, 2, colMeans(Zm))[t, , drop = FALSE] %*% m$betaZ
+    out
+  }
+  for (meth in c("EM", "MLE")){
+    ct <- list(getSE = FALSE, method = meth, use_diff_init = 2)
+    fits <- list(suppressWarnings(MSARmdl(y1, p = 2, k = 2, control = ct)),
+                 suppressWarnings(MSARXmdl(y1 + Z %*% B1, p = 2, k = 2, Z = Z, control = ct)),
+                 suppressWarnings(MSVARmdl(Y2, p = 2, k = 2, control = ct)),
+                 suppressWarnings(MSVARXmdl(Y2 + Z %*% B2, p = 2, k = 2, Z = Z, control = ct)))
+    for (i in 1:4){
+      m <- fits[[i]]
+      expect_true(abs(diff(range(m$mu[, 1]))) > 0.5)                       # the mean does switch
+      expect_lt(max(abs(m$y - m$fitted - m$resid)), 1e-10)
+      expect_equal(unname(m$fitted[3:m$n, , drop = FALSE]),
+                   unname(eq(m, if (i %in% c(2, 4)) Z[3:n, ] else NULL)), tolerance = 1e-8)
+      expect_identical(fitted(m), m$fitted)
+    }
+  }
+})

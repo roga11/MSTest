@@ -18,4 +18,7 @@ matrix with fitted values
 \description{
 This is a method for the function \code{fitted()} for objects of the class \code{MSARmdl}.
 }
+\details{
+The fitted value of an observation is the observation minus its residual: the mean of the observation given its own past, averaged over the regimes of its date and of the lagged dates with their smoothed probabilities.
+}
 \keyword{internal}

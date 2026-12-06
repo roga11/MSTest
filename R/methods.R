@@ -169,26 +169,16 @@ fitted.HMmdl <- function(object, ...){
 #'
 #' @return matrix with fitted values
 #' 
+#' @details The fitted value of an observation is the observation minus its residual: the mean of the observation given its own past, averaged over the regimes of its date and of the lagged dates with their smoothed probabilities.
+#' 
 #' @keywords internal
 #' 
 #' @export
 fitted.MSARmdl <- function(object, ...){
-  fittedvals <- matrix(0,object$n,object$q)
-  if (is.null(object$betaZ)){
-    for(xk in 1:object$k){
-      intercept <- t(as.matrix(object$mu[xk,]))*(1-sum(object$phi))
-      fittedvals <- fittedvals + 
-        object$St[,xk] * (matrix(1, object$n, 1)%*%intercept + 
-                            object$x%*%object$phi)
-    }  
-  }else{
-    for(xk in 1:object$k){
-      intercept <- object$intercept[xk,]
-      fittedvals <- fittedvals + 
-        object$St[,xk] * (matrix(1, object$n, 1)%*%intercept + 
-                            object$x%*%object$phi + object$Z%*%object$betaZ)
-    }
-  }
+  # observation minus residual. The residual of the estimation routines is the
+  # error of the model equation averaged over the regimes of the date and of
+  # the lagged dates, so observation = fitted value + residual in every case.
+  fittedvals <- object$y - object$resid
   return(fittedvals)
 }
 
@@ -202,20 +192,16 @@ fitted.MSARmdl <- function(object, ...){
 #'
 #' @return matrix with fitted values
 #' 
+#' @details The fitted value of an observation is the observation minus its residual: the mean of the observation given its own past, averaged over the regimes of its date and of the lagged dates with their smoothed probabilities.
+#' 
 #' @keywords internal
 #' 
 #' @export
 fitted.MSVARmdl <- function(object, ...){
-  fittedvals <- matrix(0,object$n,object$q)
-  for( xk in 1:object$k){
-    fittedvals <- fittedvals + 
-      object$St[,xk] * (matrix(1, object$n, 1)%*%t(as.matrix(object$intercept[xk,])) + 
-      object$x%*%t(object$phi))
-  }
-  # regressor term (the same in every regime)
-  if (!is.null(object$betaZ)){
-    fittedvals <- fittedvals + object$Z%*%object$betaZ
-  }
+  # observation minus residual. The residual of the estimation routines is the
+  # error of the model equation averaged over the regimes of the date and of
+  # the lagged dates, so observation = fitted value + residual in every case.
+  fittedvals <- object$y - object$resid
   return(fittedvals)
 }
 

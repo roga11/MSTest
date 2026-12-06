@@ -34,6 +34,12 @@
   regressor term. The fitted values of `HMmdl()` with regressors now include
   the regressor term as well. Estimates, log-likelihoods and tests are
   unaffected.
+* Fitted values of the Markov switching models with lags (`MSARmdl()`,
+  `MSARXmdl()`, `MSVARmdl()`, `MSVARXmdl()`) with a switching mean: they were
+  computed from the regime probabilities of the current date only, ignoring the
+  regimes of the lagged observations, so that fitted value plus residual did
+  not equal the observation. They are now the observation minus the residual.
+  With a common mean nothing changes.
 * `Nmdl()` with several series and several regressors: the names of the
   regressor coefficients in `theta` did not match their order. The values are
   unchanged.
