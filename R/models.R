@@ -2622,8 +2622,6 @@ MSVARmdl <- function(Y, p, k, control = list()){
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
     }else if (con$method=="MLE"){
-      optim_options$lower <- con$lower
-      optim_options$upper <- con$upper
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
@@ -3023,8 +3021,6 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
       output$theta_0 <- con$init_theta
       output$init_used <- 1  
     }else if (con$method=="MLE"){
-      optim_options$lower <- con$lower
-      optim_options$upper <- con$upper
       init_mdl$mle_stationary_constraint <- con$mle_stationary_constraint
       init_mdl$mle_variance_constraint <- con$mle_variance_constraint
       # ----- Estimate using roptim and initial values provided 
