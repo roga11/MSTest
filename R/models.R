@@ -350,12 +350,12 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # ----- Set control values
   con <- list(const = TRUE,
               getSE = TRUE)
-  # Estimation controls that the testing functions forward to the null
-  # model's constructor regardless of its class: recognized so a shared
-  # control list does not warn, and ignored (no meaning for this model; the
-  # stationarity margin has nothing to constrain at p = 0).
+  # Settings of the Markov switching models and the stationarity margin. The
+  # testing functions pass one control list to the null model whatever its
+  # class, so these names are accepted here without a warning. They have no
+  # meaning for this model (one regime, no autoregressive part) and are dropped.
   ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint", "stationarity_constraint")
-  # Perform some checks for controls
+  # Check the names given in control
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
   nmsC <- c(names(con), ms_inert, "Z")
@@ -378,7 +378,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
     }
   }else{
     if (is.null(Z)==TRUE){
-      zz <- matrix(0,n,1) # if no constant (mu) & no explanatory variables, constant (mu) will be forced to 0
+      zz <- matrix(0,n,1) # no constant and no regressors: the mean is set to 0
     }else{
       zz <- Z
     }
@@ -391,7 +391,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
       beta <- rbind(0,crossprod(solve(crossprod(zz)),crossprod(zz,Y)))
       zz <- cbind(1, zz)
     }
-  }else{ # This should only happen if is.null(Z) & con$const==FALSE
+  }else{ # no constant and no regressors
     beta  <- matrix(0,1,q)
     zz    <- matrix(1, n, 1)
   }
@@ -408,11 +408,17 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # ----- Obtain variables of interest
   fitted      <- zz%*%beta
   resid       <- Y - fitted
-  # sigma       <- crossprod(resid)/(n-q)
-  sigma       <- crossprod(resid)/n # consistent with MLE estimation in other functions
+  sigma       <- crossprod(resid)/n # divided by n (maximum likelihood), as in the Markov switching models
   stdev       <- sqrt(diag(sigma))
   theta       <- c(c(t(beta)), covar_vech(sigma))
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: constants (one per series), regressor
+  # coefficients, covariance entries (lower triangle); 'mu' marks the constants.
+  # With regressors the constants are intercepts (not out$mu), although they are
+  # named mu_; the regressor coefficients follow regressor by regressor, one per
+  # series.
+  # 'beta' marks every parameter other than the covariance entries, 'sig' all
+  # covariance entries and 'var' the variances among them.
   theta_beta_ind  <- c(rep(1,length(beta)),rep(0,length(covar_vech(sigma))))
   theta_x_ind     <- c(rep(0, q), rep(1,length(beta)-q),rep(0,length(covar_vech(sigma))))
   theta_mu_ind    <- c(rep(1, q), rep(0,length(theta)-q))
@@ -438,7 +444,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
   # get information criterion
   out$AIC <- stats::AIC(out)
   out$BIC <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   if (is.null(Z)==TRUE){
     names(out$theta) <- c(paste0("mu_",(1:q)), paste0("sig_",covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q)))))
   }else{
@@ -515,11 +521,12 @@ ARmdl <- function(Y, p, control = list()){
   con <- list(const = TRUE,
               getSE = TRUE,
               stationarity_constraint = 0)
-  # Markov-switching estimation controls that the testing functions forward to
-  # the null model's constructor regardless of its class: recognized so a
-  # shared control list does not warn, and ignored (no linear-model meaning).
+  # Settings of the Markov switching models. The testing functions pass one
+  # control list to the null model whatever its class, so these names are
+  # accepted here without a warning. They have no meaning for a one-regime
+  # model and are dropped.
   ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -578,12 +585,13 @@ ARmdl <- function(Y, p, control = list()){
   # ----- Obtain variables of interest
   fitted  <- zz%*%beta
   resid   <- y - fitted
-  # stdev   <- sqrt((crossprod(resid))/(n-npar))
-  stdev   <- sqrt(crossprod(resid)/n)  # consistent with MLE estimation in other functions
+  stdev   <- sqrt(crossprod(resid)/n)  # divided by n (maximum likelihood), as in the Markov switching models
   sigma   <- stdev^2
   theta   <- as.matrix(c(mu,phi,betaZ,sigma))
-  #theta   <- as.matrix(c(mu,sigma,phi)) # old format (before adding exog regressors)
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: mean, autoregressive coefficients, variance.
+  # 'beta' marks every parameter other than the variance; 'sig' and 'var' both
+  # mark the variance.
   theta_beta_ind  <- c(rep(1,length(beta)),0)
   theta_mu_ind    <- c(q, rep(0,length(theta)-q))
   theta_phi_ind   <- c(0, rep(1,p), rep(0,length(betaZ)),0)
@@ -605,7 +613,7 @@ ARmdl <- function(Y, p, control = list()){
   # get information criterion
   out$AIC <- stats::AIC(out)
   out$BIC <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   names(out$theta) <- c("mu", paste0("phi_",(1:p)), "sig")
   # stationarity-margin reporting: the constraint couples the whole AR block,
   # so a binding fit sets every phi coordinate's SE to NA (boundary estimate);
@@ -681,11 +689,12 @@ ARXmdl <- function(Y, p, Z, control = list()){
   con <- list(const = TRUE,
               getSE = TRUE,
               stationarity_constraint = 0)
-  # Markov-switching estimation controls that the testing functions forward to
-  # the null model's constructor regardless of its class: recognized so a
-  # shared control list does not warn, and ignored (no linear-model meaning).
+  # Settings of the Markov switching models. The testing functions pass one
+  # control list to the null model whatever its class, so these names are
+  # accepted here without a warning. They have no meaning for a one-regime
+  # model and are dropped.
   ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
-  # Perform some checks for controls
+  # Check the names given in control
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
   nmsC <- c(names(con), ms_inert, "Z")
@@ -727,9 +736,10 @@ ARXmdl <- function(Y, p, Z, control = list()){
     beta  <- as.matrix(c(inter,beta))
     zz    <- cbind(1,zz)
   }
-  # Stationarity margin (control stationarity_constraint): as in ARmdl, but
-  # the exact re-solve at the constrained AR value covers the intercept AND
-  # the exogenous coefficients jointly (they are the profiled block).
+  # Stationarity margin (control stationarity_constraint): as in ARmdl; here
+  # the intercept and the regressor coefficients are re-estimated together at
+  # the constrained autoregressive value (the regressor coefficients alone when
+  # const = FALSE).
   sc <- .validate_stationarity_constraint(con[["stationarity_constraint"]], "ARXmdl")
   sc_applied <- TRUE
   if (sc > 0){
@@ -752,12 +762,14 @@ ARXmdl <- function(Y, p, Z, control = list()){
   # ----- Obtain variables of interest
   fitted  <- zz%*%beta
   resid   <- y - fitted
-  # stdev   <- sqrt((crossprod(resid))/(n-npar))
-  stdev   <- sqrt(crossprod(resid)/n)  # consistent with MLE estimation in other functions
+  stdev   <- sqrt(crossprod(resid)/n)  # divided by n (maximum likelihood), as in the Markov switching models
   sigma   <- stdev^2
   theta   <- as.matrix(c(mu,phi,betaZ,sigma))
-  #theta   <- as.matrix(c(mu,sigma,phi)) # old format (before adding exog regressors)
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: mean, autoregressive coefficients,
+  # regressor coefficients, variance.
+  # 'beta' marks every parameter other than the variance; 'sig' and 'var' both
+  # mark the variance.
   theta_beta_ind  <- c(rep(1,length(beta)),0)
   theta_mu_ind    <- c(q, rep(0,length(theta)-q))
   theta_phi_ind   <- c(0, rep(1,p),rep(0,length(betaZ)),0)
@@ -772,14 +784,16 @@ ARXmdl <- function(Y, p, Z, control = list()){
                   theta_mu_ind = theta_mu_ind, theta_phi_ind = theta_phi_ind, theta_x_ind = theta_x_ind, theta_beta_ind = theta_beta_ind, 
                   theta_sig_ind = theta_sig_ind, theta_var_ind = theta_var_ind, 
                   stationary = stationary, n = n, q = q, p = p, k = 1, control = con)
-  # Define class
+  # Class "ARmdl": the log-likelihood and standard-error methods of that class
+  # read the regressors from control$Z, so they also serve a fit with
+  # regressors; predict() does not use the regressors.
   class(out) <- "ARmdl"
   # get log-likelihood
   out$logLike <- logLik(out)
   # get information criterion
   out$AIC <- stats::AIC(out)
   out$BIC <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   names(out$theta) <- c("mu", paste0("phi_",(1:p)), paste0("x_",1:length(betaZ)),"sig")
   # stationarity-margin reporting (see ARmdl)
   out$stationarity_constraint <- con[["stationarity_constraint"]]
@@ -849,11 +863,12 @@ VARmdl <- function(Y, p, control = list()){
   con <- list(const = TRUE,
               getSE = TRUE,
               stationarity_constraint = 0)
-  # Markov-switching estimation controls that the testing functions forward to
-  # the null model's constructor regardless of its class: recognized so a
-  # shared control list does not warn, and ignored (no linear-model meaning).
+  # Settings of the Markov switching models. The testing functions pass one
+  # control list to the null model whatever its class, so these names are
+  # accepted here without a warning. They have no meaning for a one-regime
+  # model and are dropped.
   ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
-  # Perform some checks for controls
+  # Check the names given in control
   nmsC <- c(names(con), ms_inert)
   con[(namc <- names(control))] <- control
   if(length(noNms <- namc[!namc %in% nmsC])){
@@ -875,7 +890,7 @@ VARmdl <- function(Y, p, control = list()){
   if (con$const==TRUE){
     zz <- cbind(1, x)
   }else{
-    zz <- x # if no constant (mu) & no explanatory variables, only lagged values are used
+    zz <- x # no constant: only the lagged values
   }
   # regression
   beta <- crossprod(solve(crossprod(zz)),crossprod(zz,y))
@@ -900,11 +915,14 @@ VARmdl <- function(Y, p, control = list()){
   # ----- Obtain variables of interest
   fitted  <- zz%*%beta
   resid   <- y - fitted
-  # sigma   <- (crossprod(resid))/(n-npar)
-  sigma   <- crossprod(resid)/n # consistent with MLE estimation in other functions
+  sigma   <- crossprod(resid)/n # divided by n (maximum likelihood), as in the Markov switching models
   stdev   <- sqrt(diag(sigma))
   theta <- c(mu,c(t(phi)),covar_vech(sigma))
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means, autoregressive coefficients,
+  # covariance entries (lower triangle).
+  # 'beta' marks every parameter other than the covariance entries, 'sig' all
+  # covariance entries and 'var' the variances among them.
   theta_beta_ind  <- c(rep(1,length(beta)),rep(0,length(covar_vech(sigma))))
   theta_mu_ind    <- c(rep(1,q),rep(0,length(theta)-q))
   theta_phi_ind   <- c(rep(0,q),rep(1,q*q*p),rep(0,length(betaZ)),rep(0,length(covar_vech(sigma))))
@@ -926,7 +944,7 @@ VARmdl <- function(Y, p, control = list()){
   # get information criterion
   out$AIC <- stats::AIC(out)
   out$BIC <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   phi_n_tmp <- expand.grid((1:q),(1:p),(1:q))
   names(out$theta) <- c(paste0("mu_",(1:q)),
                         paste0("phi_",paste0(phi_n_tmp[,2],",",phi_n_tmp[,3],phi_n_tmp[,1])),
@@ -998,11 +1016,12 @@ VARXmdl <- function(Y, p, Z, control = list()){
   con <- list(const = TRUE, 
               getSE = TRUE,
               stationarity_constraint = 0)
-  # Markov-switching estimation controls that the testing functions forward to
-  # the null model's constructor regardless of its class: recognized so a
-  # shared control list does not warn, and ignored (no linear-model meaning).
+  # Settings of the Markov switching models. The testing functions pass one
+  # control list to the null model whatever its class, so these names are
+  # accepted here without a warning. They have no meaning for a one-regime
+  # model and are dropped.
   ms_inert <- c("use_diff_init", "method", "em_variance_constraint", "mle_variance_constraint", "variance_constraint", "variance_constraint_upp", "variance_constraint_rule", "em_transition_constraint", "transition_constraint")
-  # Perform some checks for controls
+  # Check the names given in control
   # 'Z' is accepted in control because a fitted model stores the regressors
   # there; the argument Z is what is used (it replaces the entry below).
   nmsC <- c(names(con), ms_inert, "Z")
@@ -1057,11 +1076,14 @@ VARXmdl <- function(Y, p, Z, control = list()){
   # ----- Obtain variables of interest
   fitted  <- zz%*%beta
   resid   <- y - fitted
-  # sigma   <- (crossprod(resid))/(n-npar)
-  sigma   <- crossprod(resid)/n # consistent with MLE estimation in other functions
+  sigma   <- crossprod(resid)/n # divided by n (maximum likelihood), as in the Markov switching models
   stdev   <- sqrt(diag(sigma))
   theta <- c(mu,c(t(phi)), c(betaZ),covar_vech(sigma))  
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means, autoregressive coefficients,
+  # regressor coefficients, covariance entries (lower triangle).
+  # 'beta' marks every parameter other than the covariance entries, 'sig' all
+  # covariance entries and 'var' the variances among them.
   theta_beta_ind  <- c(rep(1,length(beta)),rep(0,length(covar_vech(sigma))))
   theta_mu_ind    <- c(rep(1,q),rep(0,length(theta)-q))
   theta_phi_ind   <- c(rep(0,q),rep(1,q*q*p),rep(0,length(betaZ)),rep(0,length(covar_vech(sigma))))
@@ -1076,16 +1098,16 @@ VARXmdl <- function(Y, p, Z, control = list()){
                   theta_mu_ind = theta_mu_ind, theta_phi_ind = theta_phi_ind, theta_x_ind = theta_x_ind, theta_beta_ind = theta_beta_ind, 
                   theta_sig_ind = theta_sig_ind, theta_var_ind = theta_var_ind, 
                   stationary = stationary, n = n, q = q, p = p, k = 1, Fmat = Fmat, control = con)
-  # Define class
+  # Class "VARmdl": the log-likelihood and standard-error methods of that class
+  # read the regressors from control$Z, so they also serve a fit with
+  # regressors; predict() does not use the regressors.
   class(out) <- "VARmdl"
   # get log-likelihood
   out$logLike <- logLik(out)
   # get information criterion
   out$AIC <- stats::AIC(out)
   out$BIC <- stats::BIC(out)
-  
-  
-  # names
+  # names of the entries of theta
   phi_n_tmp <- expand.grid((1:q),(1:p),(1:q))
   betaZ_n_tmp <- expand.grid(1:ncol(Z),1:q)
   names(out$theta) <- c(paste0("mu_",(1:q)),
@@ -1323,31 +1345,48 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", "))
   }
   con$method <- .validate_method(con[["method"]], "HMmdl")
+  # 'variance_constraint' and its earlier names 'em_variance_constraint' and
+  # 'mle_variance_constraint' are brought to one value, stored under the three
+  # names; different values are an error, and a negative earlier name (no
+  # floor) is kept under that name only (see .resolve_variance_constraint())
   con <- .resolve_variance_constraint(con, namc, "HMmdl")
   con[names(con) == "stationarity_constraint"] <- NULL
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
   con$Z = Z
-  # ---------- Optimization options
+  # ----- Settings of the estimation routines
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
   .validate_count(con[["use_diff_init"]], "use_diff_init", "HMmdl")
   .validate_count(con[["maxit_converge"]], "maxit_converge", "HMmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # ---------- Estimate linear model to use for initial values & transformed series
+  # ----- One-regime fit of the same data. It has two roles. Its estimates
+  # centre and scale the random starting values of the means and variances,
+  # give the starting autoregressive and regressor coefficients, and are the
+  # reference of the variance constraint. And its list (data, dimensions) is the object passed to
+  # the estimation routines; the settings they read are added to it below
+  # (msmu, msvar, exog, sigma_con, sigma_floor, P_bound, and under MLE
+  # mle_variance_constraint).
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(Nmdl(Y, Z, init_control), "HMmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
   init_mdl$exog <- (!is.null(Z))
-  # ----- Variance constraint (constrained ML): every regime variance is kept at
-  # or above c times the variance of the one-regime fit of THIS sample, and, when
-  # a ceiling is set, at or below K times it (for several series, relative to
-  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
-  # out the degenerate fits in which a regime variance collapses to zero and the
-  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
-  # series, or the "trace" rule).
+  # ----- Variance constraint, with c = variance_constraint (the floor) and
+  # K = variance_constraint_upp (the ceiling, if set): every regime variance is
+  # kept at or above c times the variance of the one-regime fit of this sample
+  # and at or below K times it. For several series, under the default
+  # "relative" rule c Sigma_lin <= Sigma_j <= K Sigma_lin, and under "trace" the
+  # smallest eigenvalue of Sigma_j is at least c tr(Sigma_lin)/q (see
+  # .sigma_constraint()). The floor rules out the degenerate fits in which a
+  # regime variance collapses to zero and the likelihood is unbounded; the
+  # estimator is constrained maximum likelihood.
+  # 'sigma_con' holds the whole constraint and is what the estimation routines
+  # read. 'sigma_floor' repeats the floor as one number (0 under the "relative"
+  # rule with several series, where the floor is a matrix) for code that
+  # receives a model list without 'sigma_con'. The output entry of the same
+  # name, set further below, is the floor as reported to the user.
   init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "HMmdl")
   init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
@@ -1362,9 +1401,12 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
                          if (is.null(init_mdl$Z)) 0L else ncol(init_mdl$Z),
                          con$msmu, con$msvar)
   }
-  # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
-  # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
+  # ----- Extra starting values given by the caller (for example the warm
+  # starts: the fitted null model written in the parameter space of the larger
+  # model). They are tried before the random
+  # starting values and compete with them on the log-likelihood (see
+  # .fit_from_starts()). A single vector is put in a list; vectors with entries
+  # that are not finite are dropped.
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
@@ -1408,9 +1450,10 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     stop("HMmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
          "Verify the data or increase 'use_diff_init'/'maxit_converge'.")
   }
-  # regime means come from the leading block of theta, which is the canonical
-  # source used everywhere else (see mdledit): rows are regimes, and a
-  # non-switching mean is the same row repeated.
+  # The regime means are read from the first block of theta, as mdledit()
+  # does: one row per regime; a common mean is the same row repeated.
+  # Intercept of each regime: the mean minus the regressor term at the mean of
+  # the regressors.
   mu_kq  <- .theta_mu_kq(output$theta, k, q, con$msmu)
   inter  <- mu_kq
   if (!is.null(Z)){
@@ -1435,6 +1478,16 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
       beta <- t(inter)
     }
   }
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means by regime, regressor coefficients
+  # (if any), covariance entries by regime (lower triangle), transition matrix
+  # by column.
+  # Column j of the transition matrix holds the probabilities of moving from
+  # regime j and sums to 1.
+  # A block that does not switch has the size of one regime. 'beta' marks every
+  # parameter other than the covariance entries and the transition
+  # probabilities, 'sig' all covariance entries and 'var' the variances among
+  # them.
   Nsig <- (q*(q+1))/2
   theta_beta_ind  <- c(rep(1, length(output$theta) - (Nsig + Nsig*(con$msvar*(k-1)) + k*k)), rep(0,Nsig + Nsig*(con$msvar*(k-1)) + k*k))
   theta_mu_ind    <- c(rep(1, q + q*(k-1)*con$msmu), rep(0, length(output$theta) - (q + q*(k-1)*con$msmu)))
@@ -1442,6 +1495,8 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   theta_sig_ind   <- c(rep(0, q + q*(k-1)*con$msmu + length(output$betaZ)), rep(1, Nsig + Nsig*(k-1)*con$msvar), rep(0, k*k))
   theta_var_ind   <- c(rep(0, q + q*(k-1)*con$msmu + length(output$betaZ)), rep(t(covar_vech(diag(q))), 1+(k-1)*con$msvar), rep(0, k*k))
   theta_P_ind     <- c(rep(0, length(output$theta) - (k*k)), rep(1, k*k))
+  # a common mean is reported with one row per regime (the same row repeated),
+  # whatever shape the estimation routine returned
   if (con$msmu==FALSE){
     output$mu     <- .theta_mu_kq(output$theta, k, q, con$msmu)
   }
@@ -1461,7 +1516,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
   out$fitted  <- stats::fitted(out)
   out$AIC     <- stats::AIC(out)
   out$BIC     <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   if (q>1){
     mu_n_tmp <- expand.grid((1:q),(1:k))
     sig_n_tmp <- expand.grid(covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q))),(1:k))
@@ -1489,7 +1544,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
                             paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
     }
   }
-  # ----- Variance-floor diagnostics (constrained ML; additive fields)
+  # ----- Variance constraint: the settings, the bounds, and the regimes at a bound
   out$em_variance_constraint <- con$em_variance_constraint
   # (assigned as list elements so that the names exist even when a value is NULL)
   out["variance_constraint"] <- list(con[["variance_constraint"]])
@@ -1511,6 +1566,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
     # the other standard errors are those of the model with them fixed.
     out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
+  # the fits from all starting values (none with 'init_theta', which is one fit)
   if (is.null(con$init_theta)){
     out$trace <- output_all
   }
@@ -1675,28 +1731,45 @@ MSARmdl <- function(Y, p, k, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSARmdl")
+  # 'variance_constraint' and its earlier names 'em_variance_constraint' and
+  # 'mle_variance_constraint' are brought to one value, stored under the three
+  # names; different values are an error, and a negative earlier name (no
+  # floor) is kept under that name only (see .resolve_variance_constraint())
   con <- .resolve_variance_constraint(con, namc, "MSARmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
-  # ---------- Optimization options
+  # ----- Settings of the estimation routines
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
   .validate_count(con[["use_diff_init"]], "use_diff_init", "MSARmdl")
   .validate_count(con[["maxit_converge"]], "maxit_converge", "MSARmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # ---------- Estimate linear model to use for initial values & transformed series
+  # ----- One-regime fit of the same data. It has two roles. Its estimates
+  # centre and scale the random starting values of the means and variances,
+  # give the starting autoregressive and regressor coefficients, and are the
+  # reference of the variance constraint. And its list (data, lagged values, dimensions) is the object passed to
+  # the estimation routines; the settings they read are added to it below
+  # (msmu, msvar, sigma_con, sigma_floor, P_bound, phi_margin, and under MLE
+  # mle_stationary_constraint and mle_variance_constraint).
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- ARmdl(Y, p = p, control = init_control)
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- Variance constraint (constrained ML): every regime variance is kept at
-  # or above c times the variance of the one-regime fit of THIS sample, and, when
-  # a ceiling is set, at or below K times it (for several series, relative to
-  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
-  # out the degenerate fits in which a regime variance collapses to zero and the
-  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
-  # series, or the "trace" rule).
+  # ----- Variance constraint, with c = variance_constraint (the floor) and
+  # K = variance_constraint_upp (the ceiling, if set): every regime variance is
+  # kept at or above c times the variance of the one-regime fit of this sample
+  # and at or below K times it. For several series, under the default
+  # "relative" rule c Sigma_lin <= Sigma_j <= K Sigma_lin, and under "trace" the
+  # smallest eigenvalue of Sigma_j is at least c tr(Sigma_lin)/q (see
+  # .sigma_constraint()). The floor rules out the degenerate fits in which a
+  # regime variance collapses to zero and the likelihood is unbounded; the
+  # estimator is constrained maximum likelihood.
+  # 'sigma_con' holds the whole constraint and is what the estimation routines
+  # read. 'sigma_floor' repeats the floor as one number (0 under the "relative"
+  # rule with several series, where the floor is a matrix) for code that
+  # receives a model list without 'sigma_con'. The output entry of the same
+  # name, set further below, is the floor as reported to the user.
   init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSARmdl")
   init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
@@ -1705,10 +1778,12 @@ MSARmdl <- function(Y, p, k, control = list()){
   # MLE, as lower limits in the optimizer. eps must be less than 1/k.
   con <- .resolve_transition_constraint(con, namc, "MSARmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
-  # ----- Stationarity margin (control stationarity_constraint): the fitted
-  # AR block is constrained to companion spectral radius <= 1 - delta
-  # (0 disables; see the control documentation). Passed to the estimation
-  # routines as a model-list field, like the variance floor and the
+  # ----- Stationarity margin delta (control stationarity_constraint): the
+  # largest modulus of the eigenvalues of the companion matrix of the
+  # autoregressive coefficients is kept at or below 1 - delta. With delta = 0
+  # there is no margin (the EM still refuses an update of the autoregressive
+  # coefficients outside the stationary region). Passed to the estimation
+  # routines as an entry of init_mdl, like the variance constraint and the
   # transition bound.
   init_mdl$phi_margin <- .validate_stationarity_constraint(con[["stationarity_constraint"]], "MSARmdl")
   .validate_switching(k, con$msmu, con$msvar)
@@ -1717,9 +1792,12 @@ MSARmdl <- function(Y, p, k, control = list()){
                          if (is.null(init_mdl$Z)) 0L else ncol(init_mdl$Z),
                          con$msmu, con$msvar)
   }
-  # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
-  # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
+  # ----- Extra starting values given by the caller (for example the warm
+  # starts: the fitted null model written in the parameter space of the larger
+  # model). They are tried before the random
+  # starting values and compete with them on the log-likelihood (see
+  # .fit_from_starts()). A single vector is put in a list; vectors with entries
+  # that are not finite are dropped.
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
@@ -1760,16 +1838,29 @@ MSARmdl <- function(Y, p, k, control = list()){
             "Try: higher 'use_diff_init', different starting values, ",
             "or verify data has no constant segments or NaN values.")
   }
+  # a common mean or variance is repeated, so that mu and sigma always have one
+  # row per regime
   if (con$msmu==FALSE){
     output$mu <- matrix(output$mu, nrow=k, ncol=1, byrow=TRUE) 
   }
   if (con$msvar==FALSE){
     output$sigma <- matrix(output$sigma, nrow=k, ncol=1, byrow=TRUE) 
   }
+  # Intercept of each regime, the one the process would have if it stayed in
+  # that regime: (1 - sum(phi)) mu_j. 'beta' has one column per regime:
+  # intercept, then the autoregressive coefficients.
   inter <- (1-sum(output$phi))*output$mu
   beta  <- t(cbind(inter,matrix(1,k,1)%*%t(output$phi)))
   betaZ <- NULL
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means by regime, autoregressive
+  # coefficients, variances by regime, transition matrix by column.
+  # Column j of the transition matrix holds the probabilities of moving from
+  # regime j and sums to 1.
+  # A block that does not switch has the size of one regime. 'beta' marks every
+  # parameter other than the covariance entries and the transition
+  # probabilities, 'sig' all covariance entries and 'var' the variances among
+  # them.
   theta_beta_ind  <- c(rep(1,1+(k-1)*con$msmu+p),rep(0,length(output$theta)-(1+(k-1)*con$msmu+p)))
   theta_mu_ind    <- c(rep(1,1+(k-1)*con$msmu),rep(0,length(output$theta)-(1+(k-1)*con$msmu)))
   theta_phi_ind   <- c(rep(0,1+(k-1)*con$msmu), rep(1,p), rep(0,length(output$theta)-(1+(k-1)*con$msmu+p)))
@@ -1777,6 +1868,7 @@ MSARmdl <- function(Y, p, k, control = list()){
   theta_sig_ind   <- c(rep(0,1+(k-1)*con$msmu+p), rep(1,1+(k-1)*con$msvar), rep(0, k*k))
   theta_var_ind   <- c(rep(0,1+(k-1)*con$msmu+p), rep(1,1+(k-1)*con$msvar), rep(0, k*k))
   theta_P_ind     <- c(rep(0,2+(k-1)*con$msmu+p+(k-1)*con$msvar), rep(1, k*k))
+  # NULL when the roots cannot be computed (coefficients that are not finite)
   stationary <- NULL
   try(
     stationary    <- all(Mod(as.complex(polyroot(c(1,-output$phi))))>1)  
@@ -1797,12 +1889,12 @@ MSARmdl <- function(Y, p, k, control = list()){
   out$fitted  <- stats::fitted(out)
   out$AIC     <- stats::AIC(out)
   out$BIC     <- stats::BIC(out)
-  # names 
+  # names of the entries of theta
   names(out$theta) <- c(if (con$msmu==TRUE) paste0("mu_", (1:k)) else "mu",
                         paste0("phi_",(1:p)),
                         if (con$msvar==TRUE) paste0("sig_", (1:k)) else "sig",
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
-  # ----- Variance-floor diagnostics (constrained ML; additive fields)
+  # ----- Variance constraint: the settings, the bounds, and the regimes at a bound
   out$em_variance_constraint <- con$em_variance_constraint
   # (assigned as list elements so that the names exist even when a value is NULL)
   out["variance_constraint"] <- list(con[["variance_constraint"]])
@@ -1830,6 +1922,7 @@ MSARmdl <- function(Y, p, k, control = list()){
     # the other standard errors are those of the model with them fixed.
     out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
+  # the fits from all starting values (none with 'init_theta', which is one fit)
   if (is.null(con$init_theta)){
     out$trace <- output_all
   }
@@ -1997,29 +2090,46 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSARXmdl")
+  # 'variance_constraint' and its earlier names 'em_variance_constraint' and
+  # 'mle_variance_constraint' are brought to one value, stored under the three
+  # names; different values are an error, and a negative earlier name (no
+  # floor) is kept under that name only (see .resolve_variance_constraint())
   con <- .resolve_variance_constraint(con, namc, "MSARXmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
   con$Z = Z
-  # ---------- Optimization options
+  # ----- Settings of the estimation routines
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
   .validate_count(con[["use_diff_init"]], "use_diff_init", "MSARXmdl")
   .validate_count(con[["maxit_converge"]], "maxit_converge", "MSARXmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # ---------- Estimate linear model to use for initial values & transformed series
+  # ----- One-regime fit of the same data. It has two roles. Its estimates
+  # centre and scale the random starting values of the means and variances,
+  # give the starting autoregressive and regressor coefficients, and are the
+  # reference of the variance constraint. And its list (data, lagged values, dimensions) is the object passed to
+  # the estimation routines; the settings they read are added to it below
+  # (msmu, msvar, sigma_con, sigma_floor, P_bound, phi_margin, and under MLE
+  # mle_stationary_constraint and mle_variance_constraint).
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- ARXmdl(Y, p = p, Z = Z, control = init_control)
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- Variance constraint (constrained ML): every regime variance is kept at
-  # or above c times the variance of the one-regime fit of THIS sample, and, when
-  # a ceiling is set, at or below K times it (for several series, relative to
-  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
-  # out the degenerate fits in which a regime variance collapses to zero and the
-  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
-  # series, or the "trace" rule).
+  # ----- Variance constraint, with c = variance_constraint (the floor) and
+  # K = variance_constraint_upp (the ceiling, if set): every regime variance is
+  # kept at or above c times the variance of the one-regime fit of this sample
+  # and at or below K times it. For several series, under the default
+  # "relative" rule c Sigma_lin <= Sigma_j <= K Sigma_lin, and under "trace" the
+  # smallest eigenvalue of Sigma_j is at least c tr(Sigma_lin)/q (see
+  # .sigma_constraint()). The floor rules out the degenerate fits in which a
+  # regime variance collapses to zero and the likelihood is unbounded; the
+  # estimator is constrained maximum likelihood.
+  # 'sigma_con' holds the whole constraint and is what the estimation routines
+  # read. 'sigma_floor' repeats the floor as one number (0 under the "relative"
+  # rule with several series, where the floor is a matrix) for code that
+  # receives a model list without 'sigma_con'. The output entry of the same
+  # name, set further below, is the floor as reported to the user.
   init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSARXmdl")
   init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
@@ -2028,10 +2138,12 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   # MLE, as lower limits in the optimizer. eps must be less than 1/k.
   con <- .resolve_transition_constraint(con, namc, "MSARXmdl", k)
   init_mdl$P_bound <- if (isTRUE(con$em_transition_constraint > 0)) con$em_transition_constraint else 0
-  # ----- Stationarity margin (control stationarity_constraint): the fitted
-  # AR block is constrained to companion spectral radius <= 1 - delta
-  # (0 disables; see the control documentation). Passed to the estimation
-  # routines as a model-list field, like the variance floor and the
+  # ----- Stationarity margin delta (control stationarity_constraint): the
+  # largest modulus of the eigenvalues of the companion matrix of the
+  # autoregressive coefficients is kept at or below 1 - delta. With delta = 0
+  # there is no margin (the EM still refuses an update of the autoregressive
+  # coefficients outside the stationary region). Passed to the estimation
+  # routines as an entry of init_mdl, like the variance constraint and the
   # transition bound.
   init_mdl$phi_margin <- .validate_stationarity_constraint(con[["stationarity_constraint"]], "MSARXmdl")
   .validate_switching(k, con$msmu, con$msvar)
@@ -2040,9 +2152,12 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
                          if (is.null(init_mdl$Z)) 0L else ncol(init_mdl$Z),
                          con$msmu, con$msvar)
   }
-  # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
-  # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
+  # ----- Extra starting values given by the caller (for example the warm
+  # starts: the fitted null model written in the parameter space of the larger
+  # model). They are tried before the random
+  # starting values and compete with them on the log-likelihood (see
+  # .fit_from_starts()). A single vector is put in a list; vectors with entries
+  # that are not finite are dropped.
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
@@ -2079,17 +2194,33 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
     stop("MSARXmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
          "Verify the data or increase 'use_diff_init'/'maxit_converge'.")
   }
+  # a common mean or variance is repeated, so that mu and sigma always have one
+  # row per regime
   if (con$msmu==FALSE){
     output$mu <- matrix(output$mu, nrow=k, ncol=1, byrow=TRUE) 
   }
   if (con$msvar==FALSE){
     output$sigma <- matrix(output$sigma, nrow=k, ncol=1, byrow=TRUE) 
   }
+  # Intercept of each regime, the one the process would have if it stayed in
+  # that regime: (1 - sum(phi)) mu_j minus the regressor term at the mean of the
+  # regressors (rows p+1..T, those used in the estimation).
+  # 'beta' has one column per regime: intercept, autoregressive coefficients,
+  # regressor coefficients.
   Zbar  <- as.matrix(colMeans(Z[(p+1):(init_mdl$n+p),,drop=F]))
   inter <- output$mu*(1-sum(output$phi)) - c(t(output$betaZ)%*%Zbar)
   beta  <- t(cbind(inter,matrix(1,k,1)%*%t(output$beta)))
   betaZ <- output$betaZ
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means by regime, autoregressive
+  # coefficients, regressor coefficients, variances by regime, transition matrix
+  # by column.
+  # Column j of the transition matrix holds the probabilities of moving from
+  # regime j and sums to 1.
+  # A block that does not switch has the size of one regime. 'beta' marks every
+  # parameter other than the covariance entries and the transition
+  # probabilities, 'sig' all covariance entries and 'var' the variances among
+  # them.
   theta_beta_ind  <- c(rep(1,1+(k-1)*con$msmu+p+ncol(Z)),rep(0,length(output$theta)-(1+(k-1)*con$msmu+p+ncol(Z))))
   theta_mu_ind    <- c(rep(1,1+(k-1)*con$msmu),rep(0,length(output$theta)-(1+(k-1)*con$msmu)))
   theta_phi_ind   <- c(rep(0,1+(k-1)*con$msmu), rep(1,p), rep(0,length(output$theta)-(1+(k-1)*con$msmu+p)))
@@ -2097,6 +2228,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   theta_sig_ind   <- c(rep(0,1+(k-1)*con$msmu+p+ncol(Z)), rep(1,1+(k-1)*con$msvar), rep(0, k*k))
   theta_var_ind   <- c(rep(0,1+(k-1)*con$msmu+p+ncol(Z)), rep(1,1+(k-1)*con$msvar), rep(0, k*k))
   theta_P_ind     <- c(rep(0,2+(k-1)*con$msmu+p+ncol(Z)+(k-1)*con$msvar), rep(1, k*k))
+  # NULL when the roots cannot be computed (coefficients that are not finite)
   stationary <- NULL
   try(
     stationary    <- all(Mod(as.complex(polyroot(c(1,-output$phi))))>1)  
@@ -2117,13 +2249,13 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
   out$fitted  <- stats::fitted(out)
   out$AIC     <- stats::AIC(out)
   out$BIC     <- stats::BIC(out)
-  # names 
+  # names of the entries of theta
   names(out$theta) <- c(if (con$msmu==TRUE) paste0("mu_", (1:k)) else "mu",
                         paste0("phi_",(1:p)),
                         paste0("x_",1:length(betaZ)),
                         if (con$msvar==TRUE) paste0("sig_", (1:k)) else "sig",
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
-  # ----- Variance-floor diagnostics (constrained ML; additive fields)
+  # ----- Variance constraint: the settings, the bounds, and the regimes at a bound
   out$em_variance_constraint <- con$em_variance_constraint
   # (assigned as list elements so that the names exist even when a value is NULL)
   out["variance_constraint"] <- list(con[["variance_constraint"]])
@@ -2151,6 +2283,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
     # the other standard errors are those of the model with them fixed.
     out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
+  # the fits from all starting values (none with 'init_theta', which is one fit)
   if (is.null(con$init_theta)){
     out$trace <- output_all
   }
@@ -2312,28 +2445,45 @@ MSVARmdl <- function(Y, p, k, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSVARmdl")
+  # 'variance_constraint' and its earlier names 'em_variance_constraint' and
+  # 'mle_variance_constraint' are brought to one value, stored under the three
+  # names; different values are an error, and a negative earlier name (no
+  # floor) is kept under that name only (see .resolve_variance_constraint())
   con <- .resolve_variance_constraint(con, namc, "MSVARmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
-  # ---------- Optimization options
+  # ----- Settings of the estimation routines
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
   .validate_count(con[["use_diff_init"]], "use_diff_init", "MSVARmdl")
   .validate_count(con[["maxit_converge"]], "maxit_converge", "MSVARmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # ---------- Estimate linear model to use for initial values & transformed series
+  # ----- One-regime fit of the same data. It has two roles. Its estimates
+  # centre and scale the random starting values of the means and variances,
+  # give the starting autoregressive and regressor coefficients, and are the
+  # reference of the variance constraint. And its list (data, lagged values, dimensions) is the object passed to
+  # the estimation routines; the settings they read are added to it below
+  # (msmu, msvar, sigma_con, sigma_floor, P_bound, and under MLE
+  # mle_stationary_constraint and mle_variance_constraint).
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(VARmdl(Y, p = p, control = init_control), "MSVARmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- Variance constraint (constrained ML): every regime variance is kept at
-  # or above c times the variance of the one-regime fit of THIS sample, and, when
-  # a ceiling is set, at or below K times it (for several series, relative to
-  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
-  # out the degenerate fits in which a regime variance collapses to zero and the
-  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
-  # series, or the "trace" rule).
+  # ----- Variance constraint, with c = variance_constraint (the floor) and
+  # K = variance_constraint_upp (the ceiling, if set): every regime variance is
+  # kept at or above c times the variance of the one-regime fit of this sample
+  # and at or below K times it. For several series, under the default
+  # "relative" rule c Sigma_lin <= Sigma_j <= K Sigma_lin, and under "trace" the
+  # smallest eigenvalue of Sigma_j is at least c tr(Sigma_lin)/q (see
+  # .sigma_constraint()). The floor rules out the degenerate fits in which a
+  # regime variance collapses to zero and the likelihood is unbounded; the
+  # estimator is constrained maximum likelihood.
+  # 'sigma_con' holds the whole constraint and is what the estimation routines
+  # read. 'sigma_floor' repeats the floor as one number (0 under the "relative"
+  # rule with several series, where the floor is a matrix) for code that
+  # receives a model list without 'sigma_con'. The output entry of the same
+  # name, set further below, is the floor as reported to the user.
   init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSVARmdl")
   init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
@@ -2351,9 +2501,12 @@ MSVARmdl <- function(Y, p, k, control = list()){
                          if (is.null(init_mdl$Z)) 0L else ncol(init_mdl$Z),
                          con$msmu, con$msvar)
   }
-  # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
-  # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
+  # ----- Extra starting values given by the caller (for example the warm
+  # starts: the fitted null model written in the parameter space of the larger
+  # model). They are tried before the random
+  # starting values and compete with them on the log-likelihood (see
+  # .fit_from_starts()). A single vector is put in a list; vectors with entries
+  # that are not finite are dropped.
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
@@ -2390,9 +2543,14 @@ MSVARmdl <- function(Y, p, k, control = list()){
     stop("MSVARmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
          "Verify the data or increase 'use_diff_init'/'maxit_converge'.")
   }
+  # a common mean is reported with one row per regime (the same row repeated),
+  # whatever shape the estimation routine returned
   if (con$msmu==FALSE){
     output$mu     <- .theta_mu_kq(output$theta, k, q, con$msmu)
   }
+  # 'inter', one row per regime: the first q entries of
+  # (I - F) (mu_j', 0, ..., 0)', with F the companion matrix. 'beta' has one
+  # list entry per regime: 'inter', then the autoregressive coefficients.
   output$Fmat    <- companionMat(output$phi, p, q)
   inter <- matrix(0,k,q)
   beta <- list()
@@ -2404,7 +2562,16 @@ MSVARmdl <- function(Y, p, k, control = list()){
     stdev[[xk]] = diag(sqrt(diag(output$sigma[[xk]])))
   }
   betaZ <- NULL
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means by regime, autoregressive
+  # coefficients, covariance entries by regime (lower triangle), transition
+  # matrix by column.
+  # Column j of the transition matrix holds the probabilities of moving from
+  # regime j and sums to 1.
+  # A block that does not switch has the size of one regime. 'beta' marks every
+  # parameter other than the covariance entries and the transition
+  # probabilities, 'sig' all covariance entries and 'var' the variances among
+  # them.
   Nsig <- (q*(q+1))/2
   phi_len <- q*p*q 
   theta_beta_ind  <- c(rep(1, length(output$theta) - (Nsig + Nsig*(con$msvar*(k-1)) + k*k)), rep(0,Nsig + Nsig*(con$msvar*(k-1)) + k*k))
@@ -2414,6 +2581,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
   theta_sig_ind   <- c(rep(0, q + q*(k-1)*con$msmu + phi_len), rep(1, Nsig + Nsig*(k-1)*con$msvar), rep(0, k*k))
   theta_var_ind   <- c(rep(0, q + q*(k-1)*con$msmu + phi_len), rep(t(covar_vech(diag(q))), 1+(k-1)*con$msvar), rep(0, k*k))
   theta_P_ind     <- c(rep(0, q + q*(k-1)*con$msmu + phi_len + Nsig + Nsig*(k-1)*con$msvar), rep(1, k*k))
+  # NULL when the roots cannot be computed (coefficients that are not finite)
   stationary <- NULL
   try(
     stationary    <- all(Mod(eigen(output$Fmat)$values)<1)  
@@ -2435,7 +2603,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
   out$fitted  <- stats::fitted(out)
   out$AIC     <- stats::AIC(out)
   out$BIC     <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   phi_n_tmp <- expand.grid((1:q),(1:p),(1:q))
   mu_n_tmp <- expand.grid((1:q),(1:k))
   sig_n_tmp <- expand.grid(covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q))),(1:k))
@@ -2443,7 +2611,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
                         paste0("phi_",paste0(phi_n_tmp[,2],",",phi_n_tmp[,3],phi_n_tmp[,1])),
                         if (con$msvar==TRUE) paste0("sig_",sig_n_tmp[,1],",",sig_n_tmp[,2]) else paste0("sig_",covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q)))),
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
-  # ----- Variance-floor diagnostics (constrained ML; additive fields)
+  # ----- Variance constraint: the settings, the bounds, and the regimes at a bound
   out$em_variance_constraint <- con$em_variance_constraint
   # (assigned as list elements so that the names exist even when a value is NULL)
   out["variance_constraint"] <- list(con[["variance_constraint"]])
@@ -2465,6 +2633,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
     # the other standard errors are those of the model with them fixed.
     out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
+  # the fits from all starting values (none with 'init_theta', which is one fit)
   if (is.null(con$init_theta)){
     out$trace <- output_all
   }
@@ -2631,29 +2800,46 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
   con$method <- .validate_method(con[["method"]], "MSVARXmdl")
+  # 'variance_constraint' and its earlier names 'em_variance_constraint' and
+  # 'mle_variance_constraint' are brought to one value, stored under the three
+  # names; different values are an error, and a negative earlier name (no
+  # floor) is kept under that name only (see .resolve_variance_constraint())
   con <- .resolve_variance_constraint(con, namc, "MSVARXmdl")
   if (k<2){
     stop("value for 'k' must be greater than or equal to 2.")
   }
   con$Z = Z
-  # ---------- Optimization options
+  # ----- Settings of the estimation routines
   con$conv <- match.arg(con$conv, c("theta", "loglik", "both", "loglik-A", "both-A"))
   .validate_count(con[["use_diff_init"]], "use_diff_init", "MSVARXmdl")
   .validate_count(con[["maxit_converge"]], "maxit_converge", "MSVARXmdl")
   optim_options <- list(maxit = con$maxit, thtol = con$thtol, ltol = con$ltol, conv = con$conv,
                         em_best_iterate = con$em_best_iterate)
-  # ---------- Estimate linear model to use for initial values & transformed series
+  # ----- One-regime fit of the same data. It has two roles. Its estimates
+  # centre and scale the random starting values of the means and variances,
+  # give the starting autoregressive and regressor coefficients, and are the
+  # reference of the variance constraint. And its list (data, lagged values, dimensions) is the object passed to
+  # the estimation routines; the settings they read are added to it below
+  # (msmu, msvar, sigma_con, sigma_floor, P_bound, and under MLE
+  # mle_stationary_constraint and mle_variance_constraint).
   init_control <- list(const = TRUE, getSE = FALSE)
   init_mdl <- .fit_one_regime(VARXmdl(Y, p = p, Z = Z, control = init_control), "MSVARXmdl", NCOL(Y))
   init_mdl$msmu <- con$msmu
   init_mdl$msvar <- con$msvar
-  # ----- Variance constraint (constrained ML): every regime variance is kept at
-  # or above c times the variance of the one-regime fit of THIS sample, and, when
-  # a ceiling is set, at or below K times it (for several series, relative to
-  # the one-regime covariance matrix; see .sigma_constraint()). The floor rules
-  # out the degenerate fits in which a regime variance collapses to zero and the
-  # likelihood is unbounded. 'sigma_floor' is the floor as a single number (one
-  # series, or the "trace" rule).
+  # ----- Variance constraint, with c = variance_constraint (the floor) and
+  # K = variance_constraint_upp (the ceiling, if set): every regime variance is
+  # kept at or above c times the variance of the one-regime fit of this sample
+  # and at or below K times it. For several series, under the default
+  # "relative" rule c Sigma_lin <= Sigma_j <= K Sigma_lin, and under "trace" the
+  # smallest eigenvalue of Sigma_j is at least c tr(Sigma_lin)/q (see
+  # .sigma_constraint()). The floor rules out the degenerate fits in which a
+  # regime variance collapses to zero and the likelihood is unbounded; the
+  # estimator is constrained maximum likelihood.
+  # 'sigma_con' holds the whole constraint and is what the estimation routines
+  # read. 'sigma_floor' repeats the floor as one number (0 under the "relative"
+  # rule with several series, where the floor is a matrix) for code that
+  # receives a model list without 'sigma_con'. The output entry of the same
+  # name, set further below, is the floor as reported to the user.
   init_mdl$sigma_con <- .sigma_constraint(init_mdl$sigma, con, "MSVARXmdl")
   init_mdl$sigma_floor <- if (init_mdl$sigma_con$rel) 0 else init_mdl$sigma_con$lo
   # ----- Transition-probability bound: p_ij >= eps, with eps given by the
@@ -2671,9 +2857,12 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
                          if (is.null(init_mdl$Z)) 0L else ncol(init_mdl$Z),
                          con$msmu, con$msvar)
   }
-  # ----- Deterministic extra starting values (e.g., warm starts from a null fit).
-  # They are attempted first and compete with the random starts on logLike; a
-  # failing extra start falls back to a random draw on retry (see .fit_from_starts()).
+  # ----- Extra starting values given by the caller (for example the warm
+  # starts: the fitted null model written in the parameter space of the larger
+  # model). They are tried before the random
+  # starting values and compete with them on the log-likelihood (see
+  # .fit_from_starts()). A single vector is put in a list; vectors with entries
+  # that are not finite are dropped.
   if (!is.null(con$init_theta_extra) && !is.list(con$init_theta_extra)){
     con$init_theta_extra <- list(con$init_theta_extra)
   }
@@ -2711,9 +2900,15 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     stop("MSVARXmdl estimation failed for every starting value (each start exhausted 'maxit_converge' attempts). ",
          "Verify the data or increase 'use_diff_init'/'maxit_converge'.")
   }
+  # a common mean is reported with one row per regime (the same row repeated),
+  # whatever shape the estimation routine returned
   if (con$msmu==FALSE){
     output$mu     <- .theta_mu_kq(output$theta, k, q, con$msmu)
   }
+  # 'inter', one row per regime: the first q entries of
+  # (I - F) (mu_j', 0, ..., 0)', with F the companion matrix. 'beta' has one
+  # list entry per regime: 'inter', then the autoregressive coefficients,
+  # then the regressor coefficients.
   output$Fmat    <- companionMat(output$phi, p, q)
   inter <- matrix(0,k,q)
   beta <- list()
@@ -2725,7 +2920,16 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     stdev[[xk]] = diag(sqrt(diag(output$sigma[[xk]])))
   }
   betaZ <- output$betaZ
-  # theta indicators
+  # Position indicators: 0/1 vectors of the length of theta, one per group of
+  # parameters. theta is ordered: means by regime, autoregressive
+  # coefficients, regressor coefficients, covariance entries by regime (lower
+  # triangle), transition matrix by column.
+  # Column j of the transition matrix holds the probabilities of moving from
+  # regime j and sums to 1.
+  # A block that does not switch has the size of one regime. 'beta' marks every
+  # parameter other than the covariance entries and the transition
+  # probabilities, 'sig' all covariance entries and 'var' the variances among
+  # them.
   Nsig <- (q*(q+1))/2
   phi_len <- q*p*q 
   theta_beta_ind  <- c(rep(1, length(output$theta) - (Nsig + Nsig*(con$msvar*(k-1)) + k*k)), rep(0,Nsig + Nsig*(con$msvar*(k-1)) + k*k))
@@ -2735,6 +2939,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   theta_sig_ind   <- c(rep(0, q + q*(k-1)*con$msmu + phi_len + length(betaZ)), rep(1, Nsig + Nsig*(k-1)*con$msvar), rep(0, k*k))
   theta_var_ind   <- c(rep(0, q + q*(k-1)*con$msmu + phi_len + length(betaZ)), rep(t(covar_vech(diag(q))), 1+(k-1)*con$msvar), rep(0, k*k))
   theta_P_ind     <- c(rep(0, length(output$theta) - k*k) , rep(1, k*k))
+  # NULL when the roots cannot be computed (coefficients that are not finite)
   stationary <- NULL
   try(
     stationary    <- all(Mod(eigen(output$Fmat)$values)<1)  
@@ -2756,7 +2961,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
   out$fitted  <- stats::fitted(out)
   out$AIC     <- stats::AIC(out)
   out$BIC     <- stats::BIC(out)
-  # names
+  # names of the entries of theta
   phi_n_tmp <- expand.grid((1:q),(1:p),(1:q))
   mu_n_tmp <- expand.grid((1:q),(1:k))
   betaZ_n_tmp <- expand.grid(1:ncol(Z),1:q)
@@ -2766,7 +2971,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
                         paste0("x_",paste0(betaZ_n_tmp[,1],",",betaZ_n_tmp[,2])),
                         if (con$msvar==TRUE) paste0("sig_",sig_n_tmp[,1],",",sig_n_tmp[,2]) else paste0("sig_",covar_vech(t(matrix(as.double(sapply((1:q),  function(x) paste0(x, (1:q)))), q,q)))),
                         paste0("p_",c(sapply((1:k),  function(x) paste0(x, (1:k)) ))))
-  # ----- Variance-floor diagnostics (constrained ML; additive fields)
+  # ----- Variance constraint: the settings, the bounds, and the regimes at a bound
   out$em_variance_constraint <- con$em_variance_constraint
   # (assigned as list elements so that the names exist even when a value is NULL)
   out["variance_constraint"] <- list(con[["variance_constraint"]])
@@ -2788,6 +2993,7 @@ MSVARXmdl <- function(Y, p, k, Z, control = list()){
     # the other standard errors are those of the model with them fixed.
     out <- .compute_se(out, if (identical(con$se_method, "louis")) "louis" else "hessian")
   }
+  # the fits from all starting values (none with 'init_theta', which is one fit)
   if (is.null(con$init_theta)){
     out$trace <- output_all
   }
