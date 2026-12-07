@@ -22,9 +22,7 @@ USGNP
 Quarterly US real gross national product (FRED series GNPC96, billions of
 chained 2017 dollars, seasonally adjusted annual rate) from 1947Q2 to 2026Q3, as retrieved
 in December 2026. It extends the real GNP series of \code{\link{hamilton84GNP}} and
-\code{\link{chp10GNP}} with current data. Earlier versions of the package held nominal GNP
-(FRED series GNP) up to 2024Q2 under this name; that series was used in Rodriguez-Rondon &
-Dufour (2026a).
+\code{\link{chp10GNP}} with current data.
 }
 \references{
 U.S. Bureau of Economic Analysis, Real Gross National Product [GNPC96], retrieved from FRED, Federal Reserve Bank of St. Louis; \emph{\url{https://fred.stlouisfed.org/series/GNPC96}}, December, 2026.

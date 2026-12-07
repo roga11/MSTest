@@ -7,9 +7,10 @@ For the same data, settings and seed, the p-values of `LMCLRTest()` and
 switching models. The main reasons:
 
 * The EM update of the transition matrix in `MSARmdl()`, `MSARXmdl()`,
-  `MSVARmdl()` and `MSVARXmdl()` was wrong when the mean switches: it ignored
-  that each observation depends on the regimes of the lagged observations.
-  Estimates and the smoothed probabilities `St` change.
+  `MSVARmdl()` and `MSVARXmdl()` was an approximation when the mean switches:
+  it did not use the regimes of the lagged observations, on which each
+  observation depends. It is now exact. Estimates and the smoothed
+  probabilities `St` change.
 * The regime variances are bounded below during estimation
   (`variance_constraint`, default `0.01` times the one-regime variance).
   Without a bound the likelihood is unbounded and a fit can collapse onto a
@@ -29,9 +30,9 @@ switching models. The main reasons:
   simulated samples alike, instead of stopping or being redrawn.
 * `MMCLRTest()` with a null of two or more regimes simulates each candidate
   from its own transition matrix; before, all used the estimated one.
-* `method = "MLE"` returned the best of its starting values (with a warning)
-  instead of the optimum in every fit; it now returns the optimum, under
-  corrected constraints.
+* In version 0.1.9 only, `method = "MLE"` returned the best of its starting
+  values (with a warning) instead of the optimum in every fit; it now returns
+  the optimum, under corrected constraints.
 * `HLRTest()` p-values and critical values can only increase for the same
   seed. The `CHPTest()` statistics change for the switching-variance
   alternative; its bootstrap samples now have as many observations as the
@@ -191,10 +192,8 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
 
 ## Data
 
-* `USGNP` now holds real GNP (FRED series GNPC96), from 1947Q2 to 2026Q3. It
-  held nominal GNP (FRED series GNP) up to 2024Q2, which is not comparable
-  with the real GNP series `hamilton84GNP` and `chp10GNP`. Results computed
-  from `USGNP` change.
+* `USGNP` now holds real GNP (FRED series GNPC96), from 1947Q2 to 2026Q3,
+  like `hamilton84GNP` and `chp10GNP`. Results computed from `USGNP` change.
 * `USRGDP` is extended to 2026Q3. The whole series is the current FRED
   vintage, so values of earlier quarters are revised.
 
