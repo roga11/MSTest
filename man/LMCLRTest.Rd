@@ -17,57 +17,29 @@ LMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{Z}{Exogenous regressors. Optional input and default is NULL. When used, it should be a (\code{T x qz}) matrix with one row per observation of \code{Y}, where T is the number of time observations and qz is the number of exogenous variables.}
 
-\item{control}{List with test procedure options including: 
+\item{control}{List of settings. The entries are described briefly here; the sections after \sQuote{Value} explain when to change them.
 \itemize{
-  \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
-  \item burnin: Number of extra observations generated before each simulated sample and then discarded, so that
-    the simulated series does not depend on its starting values. Default is \code{100}.
-  \item Z_burnin: String, \code{"mean"} (default) or \code{"first"}: where the regressors \code{Z} sit during the
-    burn-in of each simulated sample. With \code{"mean"} they sit at their mean over the dates used in the fit
-    (the regressor term is zero during the burn-in), which suits a general stationary regressor. With
-    \code{"first"} they are held at their value on the first date of the sample (the first row of \code{Z}),
-    which suits step dummies and other regressors that are constant at the start of the sample: given a burn-in
-    long enough for the series to settle, the simulated series is at its level for that value when the sample
-    starts. For a regressor that varies from date to date, \code{"first"} treats its first value as
-    permanent before the sample, which can start every simulated sample away from its typical level. The
-    setting applies to all columns of \code{Z}; with regressors of both kinds, \code{"mean"} is the safer
-    choice. It affects only how the simulated samples start, and has no effect without regressors, when
-    \code{p = 0}, or when \code{burnin = 0}. When samples are simulated at parameter values with autoregressive roots
-    at or above 1, \code{"first"} shifts their starting level by an amount that grows with the burn-in.
-  \item converge_check: String or NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
-  \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
-  \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
-  \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw; combined with the LR >= 0 policy this makes negative LR statistics essentially impossible. \code{"random"} uses only the \code{use_diff_init} random starts.
-  \item transition_constraint_h0, transition_constraint_h1: Doubles bounding the transition probabilities of
-    the null (\code{k0}-regime) and of the alternative (\code{k1}-regime) fit away from 0 and 1: every
-    transition probability of that fit is at least the value given (see \code{transition_constraint} in
-    \code{\link{MSARmdl}}). Each bound is applied identically to the fit on the observed data and to the
-    corresponding fit on every simulated sample, under EM and under MLE. Default is \code{0} for both (no
-    bound). Any non-negative values are accepted, and the null's bound may be larger or smaller than the
-    alternative's; a negative value is an error, and so is a value of \code{1/k} or more for a \code{k}-regime
-    model, because no transition matrix satisfies it. A bound stated in \code{mdl_h0_control} or
-    \code{mdl_h1_control} (\code{transition_constraint}) takes precedence over the corresponding setting here.
-    \code{transition_constraint_h0} has no effect when \code{k0 = 1} (a one-regime model has no transition
-    matrix). Depending on the two bounds the null model need not be nested in the alternative, and the
-    likelihood-ratio statistic can then be negative; it is set to 0, by the same rule for the observed and the
-    simulated samples. For \code{k0 >= 2} and \code{k1 = k0 + m}, a sufficient condition for nesting is \code{(m
-    + 1) * transition_constraint_h1 <= transition_constraint_h0}, with the same variance floor, stationarity
-    margin and switching settings on both fits; with \code{k0 = 1} any alternative bound keeps the models
-    nested. The asymptotic results of Rodriguez-Rondon and Dufour (2026) for this test are stated for fits with
-    positive bounds; the function does not require it, so to stay within those results set both bounds to
-    positive values.
-  \item mdl_h0_control: List with restricted model options. See \code{\link{Nmdl}}, \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
-  \item mdl_h1_control: List with unrestricted model options. See \code{\link{HMmdl}}, \code{\link{MSARmdl}}, or \code{\link{MSVARmdl}} documentation for available and default values.
-  \item use_diff_init_sim: Value which determines the number of initial values to use when estimating models for null distribution. Default is set to use the same as specified in \code{mdl_h0_control} and \code{mdl_h1_control}.
+  \item N: Number of simulated samples. Default is \code{99}. The smallest p-value the test can report is \code{1/(N + 1)}.
+  \item burnin: Number of values simulated before each sample and discarded. Default is \code{100}. See \sQuote{Simulated samples}.
+  \item Z_burnin: \code{"mean"} (the default) or \code{"first"}: the value of the regressors \code{Z} during the burn-in of each simulated sample. See \sQuote{Simulated samples}.
+  \item mdl_h0_control, mdl_h1_control: Lists of settings for the fits of the null model (\code{k0} regimes) and of the alternative model (\code{k1} regimes); see \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}} and \code{\link{MSVARmdl}} for the entries.
+    Default is \code{list()} for both, which uses the defaults of the model functions. See \sQuote{Model settings}.
+  \item use_diff_init_sim: Optional whole number of at least 1: number of random starting values for the fits of the simulated samples. Default is \code{NULL}, which keeps \code{use_diff_init} of the model settings. See \sQuote{Model settings}.
+  \item init_method: \code{"warmstart"} (the default) or \code{"random"}: whether the alternative model is also started from values built from the fit of the null model. See \sQuote{Model settings}.
+  \item transition_constraint_h0, transition_constraint_h1: Lower bound on every transition probability of the fit of the null and of the alternative model, on the observed sample and on every simulated sample.
+    A number of at least \code{0}, and below \code{1/k} for a model with \code{k} regimes; \code{0} (the default) means no bound. The asymptotic results of Rodriguez-Rondon and Dufour (2026) for this test are stated for fits with positive bounds on both models; the function does not require it, so to stay within those results set both bounds to positive values. See \sQuote{Model settings}.
+  \item converge_check: \code{"null"}, \code{"alt"}, \code{"both"} or \code{NULL} (the default): which fits to the observed sample must have converged. A fit that has not converged is then an error. \code{NULL} checks nothing.
+  \item mc_seed: Optional whole number. When given, the result is reproducible. Default is \code{NULL}. See \sQuote{Random numbers and reproducibility}.
+  \item workers: Number of R processes that share the simulations; \code{0} (the default) runs them in the current session. A number above \code{N} is reduced to \code{N}, with a message.
 }}
 }
 \value{
-List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
+List of class \code{LMCLRTest} (\code{S3} object) with elements including:
 \itemize{
   \item mdl_h0: List with restricted model attributes.
   \item mdl_h1: List with unrestricted model attributes.
   \item LRT_0: Value of test statistic from observed data.
-  \item LRN: A (\code{N x 1}) vector of test statistics from data simulated under the null hypothesis.
+  \item LRN: Statistics of the samples simulated under the null hypothesis, as a one-column matrix sorted in increasing order; samples whose fits failed are dropped, so it can have fewer than \code{N} rows.
   \item pval: P-value of Local Monte Carlo Likelihood Ratio Test.
   \item LRN_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo simulated critical values (from vector \code{LRN}). These are not asymptotic critical values.
   \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
@@ -81,37 +53,34 @@ test (LMC-LRT) proposed in Rodriguez-Rondon & Dufour (2026a). As discussed in
 their work, this test can be applied in very general settings and can be used 
 to compare various regimes under the null and under the alternative.
 }
-\section{Simulated samples}{
- Each simulated sample is generated entirely from the null model at the parameter
-  value considered; no observed value of the series enters it. It has as many observations as the observed
-  sample, and both models are fitted to it exactly as they are fitted to the observed sample (with \code{p}
-  lags, a fit uses the first \code{p} values of the sample it is given as lags). Regressors \code{Z} are held
-  at their observed values. For a null with \code{k0 > 1} regimes, the regime of the first simulated date is
-  drawn from the stationary distribution of the transition matrix (the long-run share of time spent in each
-  regime; see \code{\link{limP}}), so the regimes are in their long-run proportions from the first date. The
-  first \code{p} values of each series are simple starting values (a mean plus an error), and the first
-  \code{burnin} values are discarded. The observed series is thus treated as a stretch of a process that
-  started long before the first date. Use a
-  larger \code{burnin} when the autoregressive coefficients are close to a unit root, since the series then
-  takes longer to settle. At a parameter value with an absorbing regime (a regime that is never left) the
-  stationary distribution puts all its weight on that regime, so the simulated paths stay in it. If the
-  transition matrix has several absorbing regimes the stationary distribution is not unique, and the one
-  returned by \code{limP} is used (equal weights on the absorbing regimes when each is a single regime). The returned \code{sim_n} and \code{sim_start} record
-  the length of the simulated samples and the start rule.
+\section{Random numbers and reproducibility}{
+
+With \code{mc_seed}, the result is reproducible: the errors of the simulated samples are then drawn before the simulation, and the random numbers of the workers, if any, are set from \code{mc_seed}. Without it, all random numbers come from the current state of R's generator, so \code{set.seed()} before the call also makes the result reproducible.
 }
 
-\section{Numerical policy for the LR statistic}{
- For nested models the LR statistic is non-negative by
-construction (the null fit embeds into the alternative parameter space with equal likelihood), so a negative
-computed value is a numerical optimization artifact, unless the settings make the null model not nested in
-the alternative (for example a larger transition bound or variance floor on the alternative than on the
-null). Both the observed statistic and every simulated statistic are therefore floored at 0 (identically on
-both sides, which preserves the exchangeability underlying the Monte Carlo p-value); a warning reports the
-magnitude when it is non-negligible. For \code{k0 > 1}, the null log-likelihood is additionally floored at
-the one-regime (linear) fit on both sides. Ties at 0 are handled by the randomized tie-breaking rule of
-Dufour (2006) already implemented in \code{\link{MCpval}}; ties at the bottom of the support can only make
-the test conservative. The regime variances are bounded away from zero
-  during estimation (control \code{variance_constraint} of the model constructors, default \code{0.01} of the one-regime fit variance), because the Markov-switching likelihood is otherwise unbounded and degenerate solutions produce spurious likelihood-ratio spikes; the statistic is therefore a constrained-likelihood ratio, computed by the same rule for the observed and the simulated samples, which is all the Monte Carlo argument requires. Transition probabilities are not constrained unless a transition bound is set (\code{transition_constraint_h0}, \code{transition_constraint_h1}).
+\section{Model settings}{
+
+\code{mdl_h0_control} and \code{mdl_h1_control} are used for the fits to the observed sample and to every simulated sample; for the simulated samples no standard errors are computed, and \code{use_diff_init_sim}, when given, replaces \code{use_diff_init}. More starting values give fewer negative statistics and take longer.
+
+Restrictions stated for the null model and not for the alternative are carried over to the alternative, so that the null model is nested in it (with a warning, unless the value carried over is the default of the model settings): a mean or variance that does not switch (\code{msmu}, \code{msvar}), the stationarity margin (\code{stationarity_constraint}), and, when \code{k0 >= 2}, the variance bounds (\code{variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}). To fit the alternative differently, state the setting in \code{mdl_h1_control}.
+
+\code{transition_constraint_h0} and \code{transition_constraint_h1} are written into the model settings that do not state a transition bound themselves; a bound in the model settings takes precedence. Transition bounds are not carried over from the null to the alternative. With \code{k0 = 1} the null model is nested in the alternative whatever the bound. With \code{k0 >= 2} and \code{k1 = k0 + m}, it is nested when \code{(m + 1) * transition_constraint_h1 <= transition_constraint_h0} (which includes no bound on either model) and every parameter that switches under the null may switch under the alternative. Otherwise the statistic can be negative in a finite sample (see \sQuote{The likelihood ratio statistic}).
+
+With \code{init_method = "warmstart"}, the alternative is also started from values built from the fit of the null model (see \code{\link{warmstart_theta}}), in addition to its random starting values, on the observed sample and on every simulated sample. With \code{"random"}, only random starting values are used.
+}
+
+\section{Simulated samples}{
+
+Each simulated sample is generated from the null model at the parameter value considered (the estimate, for the local Monte Carlo p-value); no observed value of the series enters it. It has as many observations as the observed sample, and both models are fitted to it as they are to the observed sample. The regressors \code{Z} keep their observed values. The first \code{burnin} values are discarded; use a larger \code{burnin} when the autoregressive coefficients are close to a unit root. With \code{k0 > 1}, the regime of the first date is drawn from the stationary distribution of the transition matrix (see \code{\link{limP}}); \code{MMCLRTest} with \code{box_boundary} starts every path in the first regime instead. The outputs \code{sim_n} and \code{sim_start} give the length of the samples and the rule for the first regime.
+
+\code{Z_burnin} sets the regressors during the burn-in. With \code{"mean"} they sit at their mean, so the regressor term is zero; this suits a regressor that varies over time. With \code{"first"} they are held at their value on the first date, which suits step dummies and other regressors that are constant at the start of the sample. The setting has no effect without regressors, when \code{p = 0}, or when \code{burnin = 0}.
+}
+
+\section{The likelihood ratio statistic}{
+
+When the null model is nested in the alternative, the likelihood ratio statistic cannot be negative, so a negative computed value comes from the optimization or from settings under which the null is not nested. The observed statistic and every simulated statistic are set to 0 when negative, by the same rule; a warning reports values below \code{-1e-6}, for the observed statistic and for the simulated ones. With \code{k0 >= 2}, the log-likelihood of the null model is replaced by that of the one-regime model fitted to the same sample when the latter is larger, on the observed sample and on every simulated sample; \code{LRT_0} can therefore differ from \code{-2 * (mdl_h0$logLike - mdl_h1$logLike)}. Ties between the observed and the simulated statistics are broken at random (see \code{\link{MCpval}}).
+
+The regime variances are bounded below during estimation (\code{variance_constraint} of the model settings), because the likelihood of a switching model is otherwise unbounded. The statistic is therefore a ratio of constrained likelihoods, computed by the same rule for the observed and the simulated samples, which is what the Monte Carlo p-value requires.
 }
 
 \examples{
@@ -147,5 +116,7 @@ lmc_control = list(N = 19,
 # summary(lmctest)
 }
 \references{
+Dufour, Jean-Marie. 2006. "Monte Carlo tests with nuisance parameters: A general approach to finite-sample inference and nonstandard asymptotics." \emph{Journal of Econometrics} 133 (2): 443-477.
+
 Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 }
