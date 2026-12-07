@@ -1371,7 +1371,6 @@ List simuMSAR_cpp(List mdl_h0, int burnin = 100){
   arma::vec Y(Tsize+burnin,arma::fill::zeros);
   arma::vec resid(Tsize+burnin,arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
-  arma::vec repar(p,arma::fill::ones);
   // errors of each regime: the standard normal draws times its standard deviation
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
@@ -1491,7 +1490,6 @@ List simuMSARX_cpp(List mdl_h0, int burnin = 100){
   arma::vec Y(Tsize+burnin,arma::fill::zeros);
   arma::vec resid(Tsize+burnin,arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
-  arma::vec repar(p,arma::fill::ones);
   // errors of each regime: the standard normal draws times its standard deviation
   List epsLs(k);
   for (int xk = 0; xk<k; xk++){
@@ -1784,7 +1782,6 @@ List simuMSVAR_cpp(List mdl_h0, int burnin = 100){
   arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
   arma::mat resid(Tsize+burnin, q, arma::fill::zeros);
   arma::vec state_series(Tsize+burnin,arma::fill::zeros);
-  arma::vec repar(p,arma::fill::ones);
   // errors of each regime: the standard normal draws multiplied by the lower
   // Cholesky factor of that regime's covariance matrix
   List epsLs(k);
@@ -1918,7 +1915,6 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
    arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
    arma::mat resid(Tsize+burnin, q, arma::fill::zeros);
    arma::vec state_series(Tsize+burnin,arma::fill::zeros);
-   arma::vec repar(p,arma::fill::ones);
    // errors of each regime: the standard normal draws multiplied by the lower
    // Cholesky factor of that regime's covariance matrix
    List epsLs(k);
@@ -2479,7 +2475,6 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
   arma::mat eta(Tsize, k, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
-  arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
   double pi = arma::datum::pi;
   arma::vec xi_t_tm1 = pinf;
   for (int xt = 0; xt<Tsize; xt++){
@@ -2502,7 +2497,6 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(pinf);
       xi_t_tm1 = pinf;
     }
-    xi_tp1_t.row(xt) = trans(xi_t_tm1);
   }
   // ----- log-Likelihood
   arma::vec logf = log(f_t);
@@ -2567,13 +2561,11 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
   // ----- Transition probabilities 
   arma::mat P     = reshape(theta.subvec(2+msmu*(k-1)+msvar*(k-1) + ar, 2+msmu*(k-1)+msvar*(k-1) + ar + k*k - 1),k, k);
   // Regime limiting probabilities
-  arma::vec pinf  = limP(P);
   // ----- Means, variances and regime indicators of each extended state
   //       (the regimes at lags 0 to ar)
   List musig_out  = argrid_MSARmdl_cpp(mu, sig, k, ar);
   arma::mat muAR  = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR = as<arma::mat>(musig_out["sig"]);
-  arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
   // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR = arP_cpp(P, k, ar);
   arma::mat pinf_AR = limP(P_AR);
@@ -2595,7 +2587,6 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, M, arma::fill::zeros);    // [eq. 22.4.5]
-  arma::mat xi_tp1_t(Tsize, M, arma::fill::zeros);  // [eq. 22.4.6]
   double pi = arma::datum::pi;
   arma::vec xi_t_tm1 = pinf_AR;
   for (int xt = 0; xt<Tsize; xt++){
@@ -2614,7 +2605,6 @@ double logLike_MSARmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(pinf_AR);
       xi_t_tm1 = pinf_AR;
     }
-    xi_tp1_t.row(xt) = trans(xi_t_tm1);
   }
   // log-Likelihood
   arma::vec logf = log(f_t);
@@ -2665,13 +2655,11 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
   // ----- Transition probabilities 
   arma::mat P           = reshape(theta.subvec(2+msmu*(k-1)+ar+qz+msvar*(k-1), 2+msmu*(k-1)+ar+qz+msvar*(k-1) + k*k - 1),k, k);
   // Regime limiting probabilities
-  arma::vec pinf        = limP(P);
   // ----- Means, variances and regime indicators of each extended state
   //       (the regimes at lags 0 to ar)
   List musig_out        = argrid_MSARmdl_cpp(mu, sig, k, ar);
   arma::mat muAR        = as<arma::mat>(musig_out["mu"]);
   arma::mat sigAR       = as<arma::mat>(musig_out["sig"]);
-  arma::vec state_ind   = as<arma::vec>(musig_out["state_ind"]);
   // ----- Transition matrix and stationary distribution of the extended state
   arma::mat P_AR        = arP_cpp(P, k, ar);
   arma::mat pinf_AR     = limP(P_AR);
@@ -2694,7 +2682,6 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
   arma::mat xi_t_t(Tsize, M, arma::fill::zeros);    // [eq. 22.4.5]
-  arma::mat xi_tp1_t(Tsize, M, arma::fill::zeros);  // [eq. 22.4.6]
   double pi = arma::datum::pi;
   arma::vec xi_t_tm1 = pinf_AR;
   for (int xt = 0; xt<Tsize; xt++){
@@ -2713,7 +2700,6 @@ double logLike_MSARXmdl(arma::vec theta, List mdl, int k){
       xi_t_t.row(xt) = trans(pinf_AR);
       xi_t_tm1 = pinf_AR;
     }
-    xi_tp1_t.row(xt) = trans(xi_t_tm1);
   }
   // log-Likelihood
   arma::vec logf = log(f_t);
@@ -2825,20 +2811,16 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
   int PN = theta.n_elem - (k*k);
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
-  arma::vec pinf = limP(P);
   // ----- Means, variances and regime indicators of each extended state
   //       (the regimes at lags 0 to ar)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, ar);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
-  arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
   // ----- Transition matrix and stationary distribution of the extended state
   arma::mat PAR = arP_cpp(P, k, ar);
   arma::mat pinfAR = limP(PAR);
   // ----- Compute residuals in each regime
   arma::mat repmu(Tsize, 1, arma::fill::ones);
-  List z_mat(M); // [y(t) - mu_s(t))]
-  List xz_mat(M); // [y(t-i) - mu_s(t-i)], i = 1, ..., p
   List eps(M); 
   for (int xm = 0; xm<M; xm++){
     arma::mat mu_tmp = muAR[xm]; 
@@ -2848,17 +2830,12 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
       xz_tmp.submat(0,q*xp,Tsize-1,q*xp+q-1) = x.submat(0,q*xp,Tsize-1,q*xp+q-1) - repmu*trans(mu_tmp.col(xp+1));
     }
     eps[xm] = y_tmp - xz_tmp*trans(phi);
-    z_mat[xm] = y_tmp;
-    xz_mat[xm] = xz_tmp;
   }
   // ----- Begin Calculating log-likelihood & filtered probabilities
   // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
-  arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
   arma::mat xi_t_t_tmp(Tsize, M, arma::fill::zeros);    
-  arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
-  arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
   // Normalizing constant and inverse covariance of each extended state, computed
   // once before the loop over t; a covariance whose determinant is not positive
@@ -2874,7 +2851,6 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
     inv_sigma_precomp[xm_pre] = ok ? inv_sm : arma::zeros<arma::mat>(q, q);
   }
   arma::vec xi_t_tm1_AR = pinfAR;
-  arma::vec xi_t_tm1 = pinf;
   for (int xt = 0; xt<Tsize; xt++){
     for (int xm = 0; xm<M; xm++){
       arma::mat eps_m = eps[xm];
@@ -2895,14 +2871,7 @@ double logLike_MSVARmdl(arma::vec theta, List mdl, int k){
     }
     // state_ind gives the current regime (1 to k) of each extended state; the
     // filtered probability of a regime is the sum over its extended states.
-    for (int xk = 1; xk<=k; xk++){
-      arma::vec xi_t_t_row = trans(xi_t_t_tmp.row(xt));
-      xi_t_t.submat(xt,xk-1,xt,xk-1) = sum(xi_t_t_row.rows(find(state_ind==xk)));
-    }
     xi_t_tm1_AR = predict_fast(trans(xi_t_t_tmp.row(xt)), P, k, ar);
-    xi_t_tm1 = P*trans(xi_t_t.row(xt));
-    xi_tp1_t_tmp.row(xt) = trans(xi_t_tm1_AR);
-    xi_tp1_t.row(xt) = trans(xi_t_tm1);
   }
   // ----- log-Likelihood
   arma::vec logf = log(f_t);
@@ -2980,13 +2949,11 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
   int PN = theta.n_elem - (k*k);
   arma::mat P = reshape(theta.subvec(PN, PN + k*k - 1), k, k);
   // Regime limiting probabilities
-  arma::vec pinf = limP(P);
   // ----- Means, variances and regime indicators of each extended state
   //       (the regimes at lags 0 to ar)
   List musig_out = argrid_MSVARmdl_cpp(mu_k, sigma, k, ar);
   List muAR = musig_out["mu"];
   List sigAR = musig_out["sig"];
-  arma::vec state_ind = as<arma::vec>(musig_out["state_ind"]);
   // ----- Transition matrix and stationary distribution of the extended state
   arma::mat PAR = arP_cpp(P, k, ar);
   arma::mat pinfAR = limP(PAR);
@@ -3008,10 +2975,7 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
   // Equation numbers refer to Hamilton (1994), chapter 22.
   arma::mat eta(Tsize, M, arma::fill::zeros);       // [eq. 22.4.2]
   arma::mat f_t(Tsize, 1, arma::fill::zeros);       // [eq. 22.4.8]
-  arma::mat xi_t_t(Tsize, k, arma::fill::zeros);    // [eq. 22.4.5]
   arma::mat xi_t_t_tmp(Tsize, M, arma::fill::zeros);    
-  arma::mat xi_tp1_t(Tsize, k, arma::fill::zeros);  // [eq. 22.4.6]
-  arma::mat xi_tp1_t_tmp(Tsize, M, arma::fill::zeros);  
   double pi = arma::datum::pi;
   // Normalizing constant and inverse covariance of each extended state, computed
   // once before the loop over t; a covariance whose determinant is not positive
@@ -3027,7 +2991,6 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
     inv_sigma_precomp[xm_pre] = ok ? inv_sm : arma::zeros<arma::mat>(q, q);
   }
   arma::vec xi_t_tm1_AR = pinfAR;
-  arma::vec xi_t_tm1 = pinf;
   for (int xt = 0; xt<Tsize; xt++){
     for (int xm = 0; xm<M; xm++){
       arma::mat eps_m = eps[xm];
@@ -3048,14 +3011,7 @@ double logLike_MSVARXmdl(arma::vec theta, List mdl, int k){
     }
     // state_ind gives the current regime (1 to k) of each extended state; the
     // filtered probability of a regime is the sum over its extended states.
-    for (int xk = 1; xk<=k; xk++){
-      arma::vec xi_t_t_row = trans(xi_t_t_tmp.row(xt));
-      xi_t_t.submat(xt,xk-1,xt,xk-1) = sum(xi_t_t_row.rows(find(state_ind==xk)));
-    } 
     xi_t_tm1_AR = predict_fast(trans(xi_t_t_tmp.row(xt)), P, k, ar);
-    xi_t_tm1 = P*trans(xi_t_t.row(xt));
-    xi_tp1_t_tmp.row(xt) = trans(xi_t_tm1_AR);
-    xi_tp1_t.row(xt) = trans(xi_t_tm1);
   } 
   // ----- log-Likelihood
   arma::vec logf = log(f_t);
@@ -4462,12 +4418,7 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
   bool msvar  = mdl["msvar"];
   // ----- Output from log-Likelihood calculation
   arma::mat P           = MSloglik_output["P"];
-  arma::mat xi_t_T      = MSloglik_output["xi_t_T"];
-  arma::mat xi_t_t      = MSloglik_output["xi_t_t"];
-  arma::mat xi_tp1_t    = MSloglik_output["xi_tp1_t"];
   arma::mat xi_t_T_AR   = MSloglik_output["xi_t_T_AR"];
-  arma::mat xi_t_t_AR   = MSloglik_output["xi_t_t_AR"];
-  arma::mat xi_tp1_t_AR = MSloglik_output["xi_tp1_t_AR"];
   arma::vec state_ind   = MSloglik_output["state_ind"];
   arma::vec phi         = MSloglik_output["phi"];
   arma::vec sig         = MSloglik_output["sigma"];
@@ -4710,12 +4661,7 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
   bool msvar    = mdl["msvar"];
   // ----- Output from log-Likelihood calculation
   arma::mat P           = MSloglik_output["P"];
-  arma::mat xi_t_T      = MSloglik_output["xi_t_T"];
-  arma::mat xi_t_t      = MSloglik_output["xi_t_t"];
-  arma::mat xi_tp1_t    = MSloglik_output["xi_tp1_t"];
   arma::mat xi_t_T_AR   = MSloglik_output["xi_t_T_AR"];
-  arma::mat xi_t_t_AR   = MSloglik_output["xi_t_t_AR"];
-  arma::mat xi_tp1_t_AR = MSloglik_output["xi_tp1_t_AR"];
   arma::vec state_ind   = MSloglik_output["state_ind"];
   arma::vec phi         = MSloglik_output["phi"];
   arma::vec betaZ       = MSloglik_output["betaZ"];
@@ -4982,12 +4928,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
   bool msvar  = mdl["msvar"];
   // ----- Output from log-Likelihood calculation
   arma::mat P           = MSloglik_output["P"];
-  arma::mat xi_t_T      = MSloglik_output["xi_t_T"];
-  arma::mat xi_t_t      = MSloglik_output["xi_t_t"];
-  arma::mat xi_tp1_t    = MSloglik_output["xi_tp1_t"];
   arma::mat xi_t_T_AR   = MSloglik_output["xi_t_T_AR"];
-  arma::mat xi_t_t_AR   = MSloglik_output["xi_t_t_AR"];
-  arma::mat xi_tp1_t_AR = MSloglik_output["xi_tp1_t_AR"];
   arma::vec state_ind   = MSloglik_output["state_ind"];
   arma::mat phi         = MSloglik_output["phi"];
   List sig              = MSloglik_output["sigma"];
@@ -5267,12 +5208,7 @@ List EMaximization_MSVARXmdl(arma::vec theta, List mdl, List MSloglik_output, in
   bool msvar    = mdl["msvar"];
   // ----- Output from log-Likelihood calculation
   arma::mat P           = MSloglik_output["P"];
-  arma::mat xi_t_T      = MSloglik_output["xi_t_T"];
-  arma::mat xi_t_t      = MSloglik_output["xi_t_t"];
-  arma::mat xi_tp1_t    = MSloglik_output["xi_tp1_t"];
   arma::mat xi_t_T_AR   = MSloglik_output["xi_t_T_AR"];
-  arma::mat xi_t_t_AR   = MSloglik_output["xi_t_t_AR"];
-  arma::mat xi_tp1_t_AR = MSloglik_output["xi_tp1_t_AR"];
   arma::vec state_ind   = MSloglik_output["state_ind"];
   arma::mat phi         = MSloglik_output["phi"];
   arma::mat betaZ       = MSloglik_output["betaZ"];

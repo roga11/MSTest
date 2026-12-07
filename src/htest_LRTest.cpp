@@ -22,14 +22,6 @@ using namespace Rcpp;
 //' @export
 // [[Rcpp::export]]
 List simuMdl(List mdl_h0, int p, int q, int k, int burnin, bool exog){
-  // ---------- Load R functions
-  Rcpp::Environment mstest = Rcpp::Environment::namespace_env("MSTest");
-  Rcpp::Function MSARmdl = mstest["MSARmdl"];
-  Rcpp::Function MSVARmdl = mstest["MSVARmdl"];
-  Rcpp::Function ARmdl = mstest["ARmdl"];
-  Rcpp::Function VARmdl = mstest["VARmdl"];
-  Rcpp::Function Nmdl = mstest["Nmdl"];
-  Rcpp::Function HMmdl = mstest["HMmdl"];
   List simu_mdl;
   if ((k==1) & (p==0)){
     simu_mdl = simuNorm_cpp(mdl_h0, burnin, exog);
@@ -109,7 +101,7 @@ List mdledit(List mdl_h0, arma::vec theta_h0, int p, int q, int k0, bool exog){
     int qz = Z.n_cols;
     arma::vec theta_x_ind_h0 = mdl_h0["theta_x_ind"];
     arma::vec theta_x_h0 = theta_h0.elem(find(theta_x_ind_h0));
-    mdl_h0_tmp["betaZ"] = reshape(theta_x_h0,qz,q);;
+    mdl_h0_tmp["betaZ"] = reshape(theta_x_h0,qz,q);
   }
   // Set the fields the simulators read (mu, sigma, stdev, phi) from theta_h0
   if (q==1){
@@ -527,7 +519,6 @@ double MMCLRpval_fun(arma::vec theta_h0, List mdl_h0, int k1, double LRT_0,
                      Rcpp::Nullable<Rcpp::NumericMatrix> predrawn_state_rand = R_NilValue){
   Rcpp::Environment mstest = Rcpp::Environment::namespace_env("MSTest");
   Rcpp::Function LR_samp_dist_par = mstest["LR_samp_dist_par"];
-  Rcpp::Function estimMdl = mstest["estimMdl"];
   // ----- define required variables from inputs
   int k0 = mdl_h0["k"];
   int q = mdl_h0["q"];
