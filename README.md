@@ -24,21 +24,22 @@ library(MSTest)
 ```
 ## Data
 
-The MSTest package includes 3 datasets that can be used as examples. The three datasets are:  
+The MSTest package includes four datasets that can be used as examples:  
   
 * hamilton84GNP: US GNP data from 1951Q2 - 1984Q4 used in Hamilton (1989) and Hansen (1992; 1996)
 * chp10GNP: US GNP data from 1951Q2 - 2010Q4 used by Carrasco, Hu and Ploberger (2014)
-* USGNP: US GNP data from 1947Q2 - 2024Q2 from FRED 
+* USGNP: US GNP data from 1947Q2 - 2024Q2 from FRED
+* USRGDP: US real GDP data from 1947Q2 - 2024Q2 from FRED 
   
 They can be loaded using the following code. 
 ```{r}
-GNPdata <- USGNP # this can be hamilton84GNP, chp10GNP or USGNP
+GNPdata <- USGNP # this can be hamilton84GNP, chp10GNP, USGNP or USRGDP (whose growth column is RGDP_gr)
 Y       <- as.matrix(GNPdata$GNP_gr)
 date    <- as.Date(GNPdata$Date)
 plot(date,Y,xlab='Time',ylab='GNP - log difference',type = 'l')
 ```
 
-You an also learn more about these datasets and their sources from their description in the help tab.
+You can also learn more about these datasets and their sources from their description in the help tab.
 ```{r}
 ?hamilton84GNP
 ```
@@ -67,7 +68,7 @@ summary(hamilton89_mdl)
 plot(hamilton89_mdl)
 ```
  
-This package also provides functions to simulate Markov switching processes among others. To do this, we use the 'simuMSAR' function to simulate a Markov switching process and then uses 'MSARmdl' to estimate the model. Estimated coefficients may be compared with the true parameters used to generate the data. A plot also shows the fit of the smoothed probabilities. 
+This package also provides functions to simulate Markov switching processes among others. The second example uses the 'simuMSAR' function to simulate a Markov switching process and then 'MSARmdl' to estimate the model. Estimated coefficients may be compared with the true parameters used to generate the data. A plot also shows the fit of the smoothed probabilities. 
 
 ```r
 set.seed(123)
@@ -97,7 +98,7 @@ summary(y_ms_mdl)
 plot(y_ms_mdl)
 ```
 
-This third example, the 'simuMSVAR' function to simulate a bivariate Markov switching vector autoregressive process and then uses 'MSVARmdl' to estimate the model. Estimated coefficients may be compared with the true parameters used to generate the data. A plot also shows the fit of the smoothed probabilities. 
+The third example uses the 'simuMSVAR' function to simulate a bivariate Markov switching vector autoregressive process and then 'MSVARmdl' to estimate the model. Estimated coefficients may be compared with the true parameters used to generate the data. A plot also shows the fit of the smoothed probabilities. 
 
 ```r
 set.seed(1234)
@@ -136,7 +137,7 @@ plot(y_msvar_mdl)
 
 ## Hypothesis Testing
 
-The main contribution of this r package is the hypothesis testing procedures it makes available. 
+The main contribution of this R package is the hypothesis testing procedures it makes available. 
 
 Here we use The LMC-LRT procedure proposed in Rodriguez-Rondon & Dufour (2026a).
 ```r
@@ -181,12 +182,12 @@ lmc_control = list(N = 99,
                    simdist_N = 10000,
                    getSE = TRUE)
 
-# perform test on Hamilton 1989 data
+# perform test on the simulated series
 lmc_mb <- DLMCTest(y_ms_simu$y, p = 1, control = lmc_control)
 summary(lmc_mb)
 ```
 
-The package also makes available the Maximized Monte Carlo versions of both these tests and the standardized likelihood ratio test proposed by Hansen (1992) (see HLRTest()) and the parameter stability test of Carrasco, Hu, & Ploberger (2014) (see CHPTest()).
+The package also makes available the Maximized Monte Carlo versions of both these tests and the standardized likelihood ratio test proposed by Hansen (1992) (see HLRTest()) and the parameter stability test of Carrasco, Hu, & Ploberger (2014) (see CHPTest()). For a null model that may have a unit root or an absorbing regime, see aURfixLMCTest(), aURdiffLMCTest(), aURdiffMMCTest() and aBfixLMCTest(), and the settings `box_include` and `box_boundary` of MMCLRTest().
 
 
 ## References

@@ -29,7 +29,7 @@ violated (unidentified nuisance parameters and parameters on the boundary of the
 parameter space under the null).
 
 The central contribution of the package is a pair of **Monte Carlo likelihood
-ratio tests** introduced by Rodriguez-Rondon and Dufour: the local
+ratio tests** introduced by Rodriguez-Rondon and Dufour (2026a): the local
 (`LMCLRTest`) and maximized (`MMCLRTest`) Monte Carlo LR tests. These apply to
 both univariate and multivariate models and to general hypotheses of \(M_0\)
 versus \(M_0 + m\) regimes; the maximized version additionally controls test
@@ -46,8 +46,8 @@ larger.
 
 ## Simulating a Markov switching process
 
-We simulate a two-regime Markov switching autoregressive process in which both
-the mean and the variance switch across regimes.
+We simulate a two-regime Markov switching autoregressive process in which the
+mean switches across regimes.
 
 ```{r simulate}
 set.seed(seed)
@@ -69,7 +69,8 @@ regime path in `sim$St`.
 ## Estimating a model
 
 Markov switching models are estimated with the expectation--maximization (EM)
-algorithm by default. The `summary` method reports the parameter estimates with
+algorithm by default. Here the fitted model lets both the mean and the variance
+switch. The `summary` method reports the parameter estimates with
 asymptotic standard errors, the log-likelihood, and information criteria.
 
 ```{r estimate}
@@ -139,15 +140,24 @@ summary(mmc)
 
 ```
 #> Rodriguez-Rondon & Dufour (2026) Maximized Monte Carlo Likelihood Ratio Test
-#>         LRT_0 p-value
-#> MMC_LRT 1.671     0.9
+#>          LRT_0 p-value
+#> MMC_LRT 3.8337    0.55
+#>
+#> Search box of the nuisance parameters, and the point with the largest p-value
+#>           lower   max at      upper
+#> mu_1   -0.20948 -0.10948 -0.0094805
+#> sig_11  0.84992  0.94992  1.0499000
 ```
 
-As expected, the test does not reject the null of a single regime (p-value
-\(= 0.9\)). In applications `N` would be larger, and the search can be
+(`summary` also prints the two fitted models, omitted here.) As expected, the
+test does not reject the null of a single regime (p-value \(= 0.55\)). The
+p-value at the estimate already exceeds `threshold_stop`, so the search was
+skipped and the reported point is the estimate. In applications `N` would be larger, and the search can be
 parallelized with the `workers` control. The Monte Carlo LR tests also apply to
 multivariate models (`MSVARmdl`) and to hypotheses with \(M_0 > 1\); see
-`?LMCLRTest` and `?MMCLRTest`.
+`?LMCLRTest` and `?MMCLRTest`. For a null model that may have a unit root or an
+absorbing regime, see `?aURfixLMCTest`, `?aURdiffLMCTest`, `?aBfixLMCTest` and
+the settings `box_include` and `box_boundary` of `MMCLRTest`.
 
 ### Faster alternatives for the one-versus-two regime case
 
@@ -175,6 +185,10 @@ summary(chp)
 
 Carrasco, M., Hu, L., and Ploberger, W. (2014). Optimal test for Markov switching
 parameters. *Econometrica*, 82(2), 765-784.
+
+Dufour, J.-M. (2006). Monte Carlo tests with nuisance parameters: A general
+approach to finite-sample inference and nonstandard asymptotics. *Journal of
+Econometrics*, 133(2), 443-477.
 
 Dufour, J.-M., and Luger, R. (2017). Identification-robust moment-based tests for
 Markov switching in autoregressive models. *Econometric Reviews*, 36(6-9),
