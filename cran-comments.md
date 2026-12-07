@@ -42,11 +42,12 @@ Main changes since 0.1.9:
 ## Test environments
 
 * local: macOS (aarch64), R 4.4.0
-* win-builder: R-release, R-devel and R-oldrelease  [TO BE COMPLETED]
+* win-builder (Windows Server 2022, x86_64): R-release (4.6.2), R-devel (2026-11-17 r90926)
+  and R-oldrelease (4.5.3)
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes  [TO BE CONFIRMED on win-builder]
+0 errors | 0 warnings | 0 notes on the three win-builder environments (Status: OK).
 
 Some URLs in the documentation (DOI links to publishers and pages of
 fred.stlouisfed.org) refuse automated requests and can be reported as 403 or as a
