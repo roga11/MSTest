@@ -1438,45 +1438,6 @@ thetaSE_louis <- function(mdl) {
   }
 }
 
-#' @title Intercept from mu for MSARmdl
-#' 
-#' @description This function computes the intercept for each regime k for a Markov switching AR model
-#'
-#' @param mdl List with model properties
-#'
-#' @return a \code{(k x 1)} vector of intercepts
-#' 
-#' @keywords internal
-#' 
-#' @export
-interMSARmdl <- function(mdl){
-  inter <- matrix(0,mdl$k,1)
-  for(xk in 1:mdl$k){
-    inter[xk,] <- t(as.matrix(mdl$mu[xk,]))*(1-sum(mdl$phi))
-  }
-  return(inter)
-}
-
-#' @title Intercept from mu for MSVARmdl
-#' 
-#' @description This function computes the intercept for each regime k for a Markov switching VAR model
-#'
-#' @param mdl List with model properties
-#'
-#' @return a \code{(k x q)} matrix. Row \code{j} holds the first \code{q} entries of \code{(I - F)(mu_j', 0, ..., 0)'}, where \code{F} is the companion matrix; this is the intercept of regime \code{j} only when \code{p = 1}.
-#' 
-#' @keywords internal
-#' 
-#' @export
-interMSVARmdl <- function(mdl){
-  inter <- matrix(0,mdl$k,mdl$q)
-  for(xk in 1:mdl$k){
-    nu_tmp <- (diag(mdl$q*mdl$p)-mdl$Fmat)%*%as.matrix(c(mdl$mu[xk,],rep(0,mdl$q*(mdl$p-1))))
-    inter[xk,] <- nu_tmp[(1:(mdl$q))]
-  }
-  return(inter)
-}
-
 # Project an MLE starting vector into the user-supplied box [lo, up].
 # nloptr::slsqp() stops with an error when the starting value is outside the
 # box, which would cost one attempt of 'maxit_converge'. The last k*k entries

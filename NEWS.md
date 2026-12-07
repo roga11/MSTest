@@ -6,6 +6,12 @@
   parameters over which the p-value was maximized and the point at which it is
   largest.
 
+## Removed
+
+* `interMSARmdl()` and `interMSVARmdl()`. No function of the package has called
+  them since version 0.1.8; the model functions compute the regime intercepts
+  themselves and return them as `intercept`.
+
 ## Fixes
 
 * `MMCLRTest()` and `DLMMCTest()`: with two or more autoregressive
