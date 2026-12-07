@@ -22,4 +22,7 @@ for (f in list.files("tests/extended", pattern = "^test-.*[.]R$", full.names = T
   test_file(f, package = "MSTest", load_package = "none")
 ```
 
+`test-published-results-full.R` has no short version of the same name: it is the slow part
+of `tests/testthat/test-published-results.R` (comparison with published results).
+
 They are run before each release.
