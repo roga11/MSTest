@@ -1,43 +1,56 @@
 ## Submission
 
-This is a minor release (0.1.9) with bug fixes, numerical-stability improvements, and
-documentation updates. All changes are backward compatible: existing function signatures,
-argument names and order, and returned object structures are unchanged. New functionality is
-provided through new optional arguments whose defaults reproduce the previous behavior.
+This is a minor release (0.2.0). It is not fully backward compatible with 0.1.9: results
+of several functions change for the same data and seed, some defaults change, and five
+exported helper functions are removed. The changes are listed in NEWS.md; its first section,
+"What changes results", states what differs from 0.1.9 and why.
 
-Selected user-visible changes since 0.1.8 (full list in NEWS.md):
+Main changes since 0.1.9:
 
-* `MMCLRTest()`: the observed likelihood-ratio statistic is now held fixed across the
-  nuisance-parameter search, following Dufour (2006); the simulated innovations are also held
-  fixed across the optimization.
-* `DLMCTest()` / `DLMMCTest()`: corrected the stationarity-penalty sign and the sample size
-  used to simulate the moment-based null distribution.
-* Estimation (EM): corrected the M-step mean update for Markov-switching AR and VAR models
-  following Krolzig (1997), together with numerical-stability and speed improvements.
-* New optional controls (`conv`, `ltol`, `se_method`, `mc_seed`) with backward-compatible
-  defaults.
-* Added a unit-test suite (testthat) and an introductory vignette.
-
-## Maintainer email change
-
-The maintainer email address has changed from gabriel.rodriguezrondon@mail.mcgill.ca to
-gabrodriguezrondon@gmail.com. This is the same maintainer, Gabriel Rodriguez-Rondon; the
-institutional (McGill) address is being retired. I can be reached at the new address and can
-confirm the change from the previous address if required.
+* Estimation by EM (the default) of Markov switching autoregressive and vector
+  autoregressive models with a switching mean: the update of the transition probabilities
+  used a formula that is exact without autoregressive lags, but only approximate with
+  lags and a switching mean. Estimates were close to the maximum of the likelihood but
+  not at it. The update is now exact, so these estimates and the smoothed regime
+  probabilities change.
+* Estimation with `method = "MLE"` (not the default): in version 0.1.9 only, a fit
+  returned its starting values, with a warning, instead of the optimum. This is corrected;
+  for example the estimates of the model of Hamilton (1989) are again those of 0.1.8.
+* Some reported fields were wrong in some configurations and are corrected: regime means
+  of multivariate models when the mean does not switch, forecasts for horizons of two or
+  more, and fitted values with a switching mean.
+* The likelihood ratio tests `LMCLRTest()` and `MMCLRTest()` estimate the alternative
+  model from additional starting values built from the null fit, bound the regime
+  variances from below during estimation, simulate samples of the same length as the
+  data, and (for `MMCLRTest()`) use common random numbers across the search. Their
+  p-values therefore differ from 0.1.9 for a given seed.
+* New functions: `aURfixLMCTest()`, `aURdiffLMCTest()`, `aURdiffMMCTest()` and
+  `aBfixLMCTest()` (tests for nulls with a unit root or an absorbing regime),
+  `canonicalize_regimes()` and `warmstart_theta()`.
+* New optional settings of the estimation and testing functions (constraints on
+  variances, transition probabilities and autoregressive roots; options of the search
+  box of `MMCLRTest()`).
+* Removed: five exported helpers. `interMSARmdl()` and `interMSVARmdl()` were not used
+  by any function of the package; `chpDmat()`, `calc_mu2t()` and `calc_mu2t_mv()` were
+  internal steps of `CHPTest()`, which now computes them itself. Also removed: the
+  `print` and `summary` methods of a class `BootLRTest` that no function created.
+* Data: `USGNP` now holds real GNP, and `USGNP` and `USRGDP` are extended to 2026Q3.
+* Input that cannot be used (for example a setting outside its range, or a constant
+  series) is now reported with an error that names it.
+* The package no longer imports `pracma` and `rlang`.
 
 ## Test environments
 
 * local: macOS (aarch64), R 4.4.0
-* win-builder: R-release (R 4.6.1) and R-devel
+* win-builder: R-release, R-devel and R-oldrelease  [TO BE COMPLETED]
 
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
+0 errors | 0 warnings | 0 notes  [TO BE CONFIRMED on win-builder]
 
-On win-builder (both R-release and R-devel) the only NOTE is the maintainer email change
-described above (new maintainer gabrodriguezrondon@gmail.com; old maintainer
-gabriel.rodriguezrondon@mail.mcgill.ca). This change is intentional, and the maintainer is the
-same person.
+Some URLs in the documentation (DOI links to publishers and pages of
+fred.stlouisfed.org) refuse automated requests and can be reported as 403 or as a
+timeout by the URL check. They open in a browser.
 
 ## Reverse dependencies
 
