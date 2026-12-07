@@ -49,6 +49,24 @@
 * `Nmdl()` with several series and several regressors: the names of the
   regressor coefficients in `theta` did not match their order. The values are
   unchanged.
+* `MCpval()` with `type = "two-tailed"` could return a value above 1 (with an
+  even number of simulated statistics and the observed statistic at their
+  median). The two-sided p-value is now at most 1. An observed statistic that
+  is not a number now gives `NA` with a warning; with `type = "leq"` or
+  `"two-tailed"` it used to give the smallest possible p-value.
+* `CHPTest()`, `chpStat()` and `CHPbootCV()` now require `rho_b` to be a single
+  number strictly between 0 and 1, and `N` to be a whole number of at least 1.
+  Other values could exhaust memory or, for a missing value, never return. The
+  bootstrap also stops with an error if no statistic can be computed for 200
+  simulated samples in a row.
+* `MSARXmdl()` with `em_best_iterate = FALSE`: when the stationarity step
+  changed the autoregressive update, the reported `beta` did not agree with
+  `phi` and `betaZ`.
+* `simuVAR()` and `simuVARX()` started the first `p` values at the intercept
+  of the process; they now start at its mean, as the other simulators do.
+  After the default burn-in the difference is negligible, unless the VAR is
+  close to a unit root or the burn-in is short; the Monte Carlo tests whose
+  null model is such a VAR change accordingly.
 
 # MSTest 0.1.9.9020
 

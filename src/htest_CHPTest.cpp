@@ -20,6 +20,16 @@ using namespace Rcpp;
 // statistic against phi.
 // =============================================================================
 
+// Checks of the inputs from which arrays are sized. The grid of the
+// autocorrelation rho runs from -rho_b to rho_b in steps of 0.01, so its number
+// of points is computed from rho_b: rho_b must be one finite number strictly
+// between 0 and 1. Called before anything is allocated.
+static void check_rho_b(double rho_b, const char* fn){
+  if (!std::isfinite(rho_b) || rho_b <= 0.0 || rho_b >= 1.0){
+    Rcpp::stop("%s: 'rho_b' must be a single number strictly between 0 and 1.", fn);
+  }
+}
+
 // ---- lean AR(p) OLS fit (no standard errors, no S3 bookkeeping) -----------
 struct ARfit {
   arma::vec phi;
@@ -222,6 +232,7 @@ arma::vec chp_stat_core(const arma::vec& resid, const arma::mat& x, double mu,
 //' @export
 // [[Rcpp::export]]
 arma::vec chpStat(List mdl, double rho_b, bool msvar){
+  check_rho_b(rho_b, "chpStat");
   arma::vec resid = mdl["resid"];
   arma::mat x      = mdl["x"];
   double mu        = mdl["mu"];
@@ -255,6 +266,9 @@ arma::vec chpStat(List mdl, double rho_b, bool msvar){
 //' @export
 // [[Rcpp::export]]
 arma::mat CHPbootCV(List mdl, double rho_b, int N, bool msvar, int burnin = 100){
+  check_rho_b(rho_b, "CHPbootCV");
+  if (N < 1) Rcpp::stop("CHPbootCV: 'N' must be a whole number of at least 1.");
+  if (burnin < 0) Rcpp::stop("CHPbootCV: 'burnin' must be 0 or more.");
   int ar = mdl["p"];
   // mdl$n (from ARmdl) is the AR-adjusted observation count, T - p, not the
   // original series length T; each bootstrap draw is simulated at the full T
@@ -265,6 +279,11 @@ arma::mat CHPbootCV(List mdl, double rho_b, int N, bool msvar, int burnin = 100)
   sim_dgp["n"] = Tfull;
   arma::vec supb(N), expb(N);
   int itb = 0;
+  // A simulated sample whose statistics are not finite is drawn again. If that
+  // happens for max_fails samples in a row the function stops with an error.
+  // This is a safeguard: no valid input is known to reach it.
+  int fails = 0;
+  const int max_fails = 200;
   while (itb < N){
     List sim = simuAR_cpp(sim_dgp, burnin);
     arma::vec y0 = sim["y"];
@@ -274,6 +293,12 @@ arma::mat CHPbootCV(List mdl, double rho_b, int N, bool msvar, int burnin = 100)
       supb(itb) = cv4(0);
       expb(itb) = cv4(1);
       itb++;
+      fails = 0;
+    }else{
+      fails++;
+      if (fails >= max_fails){
+        Rcpp::stop("CHPbootCV: the test statistics could not be computed for %d simulated samples in a row; the bootstrap distribution cannot be obtained. Check the fitted model.", max_fails);
+      }
     }
   }
   return arma::join_rows(supb, expb);

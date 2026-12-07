@@ -1133,6 +1133,12 @@ double MCpval(double test_stat, arma::vec null_vec, Rcpp::String type = "geq"){
     Rcpp::warning("MCpval: no finite null draws available; returning NA.");
     return R_NaN;
   }
+  // An observed statistic that is not a number has no rank: every comparison
+  // with it is false, which would place it below all simulated statistics.
+  if (std::isnan(test_stat)) {
+    Rcpp::warning("MCpval: the observed statistic is not a number; returning NA.");
+    return R_NaN;
+  }
   arma::vec u   = arma::randu(1 + sum(null_vec == test_stat)); 
   double test_rank  = sum(test_stat > null_vec) + sum(u <= u(0));
   // survival_pval: share of simulated statistics at or above test_stat, with ties
@@ -1149,7 +1155,12 @@ double MCpval(double test_stat, arma::vec null_vec, Rcpp::String type = "geq"){
   }else if (type == "leq") {
     pval = (N * (1 - survival_pval) + 1)/(N + 1);
   }else if (type == "two-tailed" || type == "two-tail") {
-    pval = 2 * std::min((N * (1 - survival_pval) + 1)/(N + 1),(N * survival_pval + 1)/(N + 1));
+    // Twice the smaller of the two one-sided p-values, and at most 1. The observed
+    // statistic counts in both tails, so the two one-sided p-values sum to
+    // (N + 2)/(N + 1); with N even and the observed statistic at the median of the
+    // N + 1 values, both exceed 1/2 and twice the smaller one would be 1 + 1/(N + 1).
+    // A p-value is the smallest level at which the test rejects, and that is at most 1.
+    pval = std::min(1.0, 2 * std::min((N * (1 - survival_pval) + 1)/(N + 1),(N * survival_pval + 1)/(N + 1)));
   } else{
     Rcpp::stop("MCpval: 'type' must be one of 'geq', 'leq', 'two-tailed'/'two-tail', or 'absolute'/'abs'.");
   }
@@ -1610,7 +1621,7 @@ List simuVAR_cpp(List mdl_h0, int burnin = 100){
   arma::mat eps_corr = trans(C*trans(eps));
   // simulate process
   arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
-  Y.rows(0,p-1) = repmu*trans(nu) + eps_corr.rows(0,p-1);
+  Y.rows(0,p-1) = repmu*trans(mu) + eps_corr.rows(0,p-1);
   for (int xt = p; xt<(Tsize+burnin); xt++){
     arma::mat Ytmp = flipud(Y.rows((xt-p),(xt-1)));
     Y.row(xt) = trans(nu) + trans(vectorise(trans(Ytmp)))*trans(phimat) + eps_corr.row(xt);
@@ -1685,7 +1696,7 @@ List simuVARX_cpp(List mdl_h0, int burnin = 100){
   arma::mat eps_corr = trans(C*trans(eps));
   // simulate process
   arma::mat Y(Tsize+burnin, q, arma::fill::zeros);
-  Y.rows(0,p-1) = repmu_p*trans(nu) + eps_corr.rows(0,p-1);
+  Y.rows(0,p-1) = repmu_p*trans(mu) + eps_corr.rows(0,p-1);
   // a first value that is already part of the sample (no burn-in before it)
   // carries the regressor term of its own date; one that lies in the burn-in
   // carries the term of the first date when the regressors are held there
@@ -4893,7 +4904,8 @@ List EMaximization_MSARXmdl(arma::vec theta, List mdl, List MSloglik_output, int
   Maxim_output["mu"]        = mu;
   Maxim_output["phi"]       = phi_new;
   Maxim_output["betaZ"]     = betaZ_new;
-  Maxim_output["beta"]      = beta_new;
+  // phi and betaZ as kept above (after the stationarity step), not the joint solution
+  Maxim_output["beta"]      = arma::join_vert(phi_new, betaZ_new);
   Maxim_output["sigma"]     = sigma;
   Maxim_output["P"]         = P_new;
   Maxim_output["pinf"]      = pinf;

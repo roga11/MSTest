@@ -8,7 +8,7 @@
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Bootstrap iterations. Default is set to \code{3000} as in paper.
-#'   \item rho_b: Number determining bounds for distribution of \code{rh0} (i.e. \code{rho} ~ \code{[-rho_b,rho_b]}).
+#'   \item rho_b: Number determining bounds for distribution of \code{rh0} (i.e. \code{rho} ~ \code{[-rho_b,rho_b]}). It must be a single number strictly between 0 and 1.
 #'   \item msvar: Boolean indicator. If \code{TRUE}, there is a switch in variance. If \code{FALSE} only switch in mean is considered.
 #'   \item getSE: Boolean indicator. If \code{TRUE}, standard errors for restricted model are estimated. If \code{FALSE} no standard errors are estimated. Default is \code{TRUE}.
 #' }
@@ -42,6 +42,12 @@ CHPTest <- function(Y, p, control = list()){
   if(length(noNms <- namc[!namc %in% nmsC])){
     warning("unknown names in control: ", paste(noNms,collapse=", ")) 
   }
+  # rho_b: one number strictly between 0 and 1 (the grid of rho is built from
+  # it). N: one whole number of at least 1 (the p-values are counts out of N).
+  if (!(is.numeric(con$rho_b) && length(con$rho_b) == 1L && is.finite(con$rho_b) && con$rho_b > 0 && con$rho_b < 1)){
+    stop("CHPTest: 'rho_b' must be a single number strictly between 0 and 1.")
+  }
+  .validate_count(con[["N"]], "N", "CHPTest")
   # --------------- Begin by estimating model under H0
   null_control <- list(const = TRUE, getSE = con$getSE)
   mdl_h0  <- ARmdl(Y, p, null_control)
