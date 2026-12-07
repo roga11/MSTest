@@ -6,7 +6,7 @@
 #' Original source code can be found \href{https://www.ssc.wisc.edu/~bhansen/progs/jae_92.html}{here}.
 #'
 #' @param Y A (\code{T x 1}) matrix of observations.  
-#' @param p Integer determining the number of autoregressive lags.
+#' @param p Integer determining the number of autoregressive lags. Must be greater than or equal to 1.
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item ix: List of Markov Switching parameters. 1 = just mean c(1,2) = mean and first param, (default: 1).
@@ -14,7 +14,7 @@
 #'   \item qbound: Indicator that bounds q by 1-p (default: \code{FALSE}).
 #'   \item gridsize: Integer determining the number of grid points for markov switching parameters. Default is \code{20}.
 #'   \item pgrid_from: Double determining the initial grid point for transition probabilities. Default is \code{0.1}.
-#'   \item pgrid_by: Double determining the step size for grid points of transition probabilities. This, along with \code{p_gridsize} will determine the bounds of search space. Default is \code{0.075}.
+#'   \item pgrid_by: Double determining the step size for grid points of transition probabilities. The grid runs from \code{pgrid_from} to \code{pgrid_to} in steps of \code{pgrid_by}. Default is \code{0.075}.
 #'   \item pgrid_to: Double determining the end grid point for transition probabilities. Default is \code{0.925}.
 #'   \item mugrid_from: Double determining the minimum value of mean in second regime. Default is \code{0.1}.
 #'   \item mugrid_by: Double determining the step size for grid points of mean in second regime. This, along with \code{gridsize} will determine the max value of mean in second regime. Default is \code{0.1}.
@@ -22,18 +22,18 @@
 #'   \item siggrid_by: Double determining the step size for grid points of sigma in second regime. This, along with \code{gridsize} will determine the max value of sigma in second regime. Default is \code{0.1}.
 #'   \item N: Integer determining the number of replications. Default is \code{1000}.
 #'   \item nwband: Integer determining maximum bandwidth in Bartlett kernel. Critical values and p-values are returned for each bandwidth from \code{0:nwband} as suggested in Hansen (1996). Default is \code{4}.
-#'   \item theta_null_low: Vector determining lower bound on parameters under the null hypothesis. Length of vector should be number of model coefficients + 1 for variance. Default is to only bound variance at \code{0.01}.
-#'   \item theta_null_upp: Vector determining upper bound on parameters under the null hypothesis. Length of vector should be number of model coefficients + 1 for variance. Default is to no bounds (i.e. \code{Inf}).
-#'   \item optim_method: String determining the type of optimization procedure used. Allowed options are "gp-optim" for general purpose optimization using \code{\link[stats]{optim}} from  or \code{\link[nloptr]{slsqp}}. Default is "gp-optim".
+#'   \item theta_null_low: Vector determining lower bound on parameters under the null hypothesis. Length of vector should be number of model coefficients + 1 for the standard deviation. Default is to only bound the standard deviation, from below at \code{0.01}.
+#'   \item theta_null_upp: Vector determining upper bound on parameters under the null hypothesis. Length of vector should be number of model coefficients + 1 for the standard deviation. Default is to no bounds (i.e. \code{Inf}).
+#'   \item optim_method: String determining the optimization procedure used at each grid point. Allowed options are \code{"gp-optim"} (\code{\link[stats]{optim}} with method \code{"L-BFGS-B"}; if it fails, \code{\link[nloptr]{slsqp}} is used) and \code{"nl-optim"} (\code{\link[nloptr]{slsqp}}). Default is \code{"gp-optim"}.
 #' }
 #' 
 #' @return List of class \code{HLRTest} (\code{S3} object) with model attributes including: 
 #' \itemize{
 #'   \item mdl_h0: List with restricted model attributes. This will be of class \code{ARmdl} (\code{S3} object). See \code{\link{ARmdl}}.
 #'   \item LR0: Likelihood ratio test statistic value.
-#'   \item LRN: A (\code{N x 1}) vector with simulated LRT statistics under null hypothesis.
-#'   \item pval: P-value.
-#'   \item LR_cv: A (\code{nwband x 3}) matrix with 90\%, 95\%, and 99\% critical values in each column respectively.
+#'   \item LRN: A (\code{N x (nwband+1)}) matrix with the simulated statistics under the null hypothesis, one column per bandwidth \code{0:nwband}, each column sorted.
+#'   \item pval: A (\code{(nwband+1) x 1}) matrix of p-values, one per bandwidth \code{0:nwband}.
+#'   \item LR_cv: A (\code{(nwband+1) x 3}) matrix with 90\%, 95\%, and 99\% critical values in each column respectively.
 #'   \item coef: Vector of coefficients from restricted model and grid search that maximized standardized LRT. 
 #'   \item control: List with test procedure options used.
 #' }
@@ -158,7 +158,7 @@ HLRTest <- function(Y, p, control = list()){
 #' @return List which contains:
 #' \itemize{
 #'   \item cs: Vector with standardized LRT statistic for each grid point.
-#'   \item draws: List with a (\code{nwband+1 x N} matrix for each grid point. Each row of these matrices is a vector of simulated test statistics under the null hypothesis for a value of bandwidth .
+#'   \item draws: List with a (\code{nwband+1 x N}) matrix for each grid point. Row \code{m+1} holds, for bandwidth \code{m}, the simulated statistics maximized over that grid point and all earlier ones, so the last element is the maximum over the whole grid.
 #'   \item coefficients: A  matrix with coefficients for each grid point.
 #' }
 #' 
@@ -314,7 +314,7 @@ clike <- function(b, HLR_opt_ls){
 #' @param th vector of parameter values.
 #' @param HLR_opt_ls List with model properties and test controls defined in \code{HLRTest()}.
 #' 
-#' @return vector with gradient of likelihood function for each parameter. Used in \code{HLRpramSearch()}.
+#' @return vector with gradient of likelihood function for each parameter. Used in \code{HLRparamSearch()}.
 #'
 #' @keywords internal
 #' 

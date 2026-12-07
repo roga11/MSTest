@@ -12,7 +12,7 @@
 \item{...}{further arguments to be passed to methods.}
 }
 \value{
-Number of time series observations.
+Number of observations used in the estimation (\code{T - p} for a model with \code{p} lags).
 }
 \description{
 This is a method for the function \code{nobs()} for objects of the class \code{VARmdl}.

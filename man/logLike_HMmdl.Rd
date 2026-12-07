@@ -17,6 +17,6 @@ logLike_HMmdl(theta, mdl, k)
 Log-likelihood value.
 }
 \description{
-This function computes the log-likelihood for a markov-switching autoregressive model.
+This function computes the log-likelihood for a Hidden Markov model.
 }
 \keyword{internal}

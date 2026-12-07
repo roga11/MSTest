@@ -40,9 +40,13 @@ MMCLRpval_fun(
 
 \item{lambda}{Double determining penalty on nonlinear constraint.}
 
-\item{stationary_constraint}{Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).}
+\item{stationary_constraint}{Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.}
 
 \item{thtol}{double determining the convergence criterion used during estimation.}
+
+\item{Z}{Matrix of exogenous regressors, or \code{NULL}.}
+
+\item{exog}{Boolean, \code{TRUE} when the model has exogenous regressors.}
 
 \item{mdl_h0_control}{List with controls/options used to estimate restricted model.}
 
@@ -53,10 +57,10 @@ MMCLRpval_fun(
 \item{predrawn_state_rand}{Optional matrix of pre-drawn U[0,1] for state transitions.}
 }
 \value{
-MMC p-value
+Monte Carlo p-value at \code{theta_h0}, or a negative penalty for a candidate that is rejected or cannot be simulated.
 }
 \description{
-This function computes the Maximum Monte Carlo P-value.
+This function computes the Monte Carlo p-value at one candidate value \code{theta_h0} of the parameters of the null model; the maximization over candidates is done by the optimizer that calls it (see \code{\link{MMCLRTest}}).
 When pre-drawn innovations are provided, the same fixed draws are used
 for every theta evaluation (Dufour 2006, Proposition 4.2).
 }

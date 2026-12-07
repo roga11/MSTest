@@ -24,7 +24,7 @@ simuARX(mdl_h0, burnin = 100)
 List with simulated autoregressive series and its DGP parameters.
 }
 \description{
-This function simulates an autoregresive X process.
+This function simulates an autoregressive X process.
 }
 \examples{
 set.seed(1234)

@@ -37,7 +37,7 @@ LMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
   \item converge_check: String or NULL determining if convergence of model(s) should be verified. Allowed inputs are: "null", "alt", "both", or \code{NULL}. If \code{NULL} (default) no model convergence is verified.
   \item workers: Integer determining the number of workers to use for parallel computing. Default is \code{0} (sequential). If \code{workers > N}, the effective count is capped at \code{N} and an informational message is printed.
   \item mc_seed: Integer seed for reproducible Monte Carlo simulations. When set, seeds the RNG before observed-data estimation and pre-draws innovations once, ensuring fully reproducible results (including the observed LRT statistic). When \code{workers > 0}, also sets L'Ecuyer-CMRG parallel RNG streams. Default is \code{NULL}, in which case all internal randomness is drawn from the ambient RNG state, so a script-level \code{set.seed()} placed before the call makes the procedure reproducible as well (sequential and parallel).
-  \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw; combined with the LR >= 0 policy this makes negative LR statistics essentially impossible. \code{"random"} reproduces the legacy behavior (random starts only).
+  \item init_method: String determining how the alternative (\code{k1}-regime) model is initialized. \code{"warmstart"} (the default) adds deterministic warm starts built by embedding the null-model fit into the \code{k1}-regime space (see \code{\link{warmstart_theta}}) to the \code{use_diff_init} random starts, applied identically to the observed data and to every simulated draw; combined with the LR >= 0 policy this makes negative LR statistics essentially impossible. \code{"random"} uses only the \code{use_diff_init} random starts.
   \item transition_constraint_h0, transition_constraint_h1: Doubles bounding the transition probabilities of
     the null (\code{k0}-regime) and of the alternative (\code{k1}-regime) fit away from 0 and 1: every
     transition probability of that fit is at least the value given (see \code{transition_constraint} in
@@ -79,7 +79,7 @@ List of class \code{LMCLRTest} (\code{S3} object) with attributes including:
 This function performs the Local Monte Carlo likelihood ratio 
 test (LMC-LRT) proposed in Rodriguez-Rondon & Dufour (2026a). As discussed in 
 their work, this test can be applied in very general settings and can be used 
-to compare varioous regimes under the null and under the alternative.
+to compare various regimes under the null and under the alternative.
 }
 \section{Simulated samples}{
  Each simulated sample is generated entirely from the null model at the parameter

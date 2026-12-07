@@ -11,7 +11,7 @@ EMaximization_MSARXmdl(theta, mdl, MSloglik_output, k)
 
 \item{mdl}{List with model attributes.}
 
-\item{MSloglik_output}{List with output from \code{\link{ExpectationM_MSARmdl}}.}
+\item{MSloglik_output}{List with output from \code{\link{ExpectationM_MSARXmdl}}.}
 
 \item{k}{Integer determining the number of regimes.}
 }

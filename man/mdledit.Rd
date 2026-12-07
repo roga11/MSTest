@@ -16,6 +16,8 @@ mdledit(mdl_h0, theta_h0, p, q, k0, exog)
 \item{q}{integer specifying the number of series.}
 
 \item{k0}{integer specifying the number of regimes.}
+
+\item{exog}{Boolean, \code{TRUE} when the model has exogenous regressors.}
 }
 \value{
 List with model properties

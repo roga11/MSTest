@@ -2,7 +2,7 @@
 % Please edit documentation in R/RcppExports.R
 \name{randSN}
 \alias{randSN}
-\title{Standard normal errors using box Muller}
+\title{Standard normal errors}
 \usage{
 randSN(n, q)
 }
@@ -15,6 +15,6 @@ randSN(n, q)
 A (\code{T x q}) matrix of standard normal distributed errors
 }
 \description{
-This function generates uncorrelated standard normal processes using box Muller method.
+This function generates uncorrelated standard normal processes with \code{arma::randn}, which draws from the random number generator of R, so the draws follow \code{set.seed()}.
 }
 \keyword{internal}

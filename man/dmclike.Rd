@@ -12,7 +12,7 @@ dmclike(th, HLR_opt_ls)
 \item{HLR_opt_ls}{List with model properties and test controls defined in \code{HLRTest()}.}
 }
 \value{
-vector with gradient of likelihood function for each parameter. Used in \code{HLRpramSearch()}.
+vector with gradient of likelihood function for each parameter. Used in \code{HLRparamSearch()}.
 }
 \description{
 this function computes the score vector.

@@ -11,8 +11,8 @@ simuHMM(mdl_h0, burnin = 100)
 \itemize{
   \item n: Length of series.
   \item k: Number of regimes.
-  \item mu: A (\code{k x q}) vector of means.
-  \item sigma: A (\code{q x q}) covariance matrix.
+  \item mu: A (\code{k x q}) matrix of means.
+  \item sigma: List with \code{k} (\code{q x q}) covariance matrices, one per regime.
   \item q: Number of series.
   \item P: A (\code{k x k}) transition matrix (columns must sum to one).
   \item eps: An optional (\code{T+burnin x q}) matrix with standard normal errors to be used. Errors will be generated if not provided.

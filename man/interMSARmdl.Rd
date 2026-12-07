@@ -13,6 +13,6 @@ interMSARmdl(mdl)
 a \code{(k x 1)} vector of intercepts
 }
 \description{
-This function computes the intercept for each regime k for an Markov switching AR model
+This function computes the intercept for each regime k for a Markov switching AR model
 }
 \keyword{internal}

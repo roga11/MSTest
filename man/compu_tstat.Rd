@@ -18,6 +18,8 @@ compu_tstat(theta_h0, mdl_h0, LT_h1, p, q, k0, exog)
 \item{q}{integer specifying the number of series.}
 
 \item{k0}{integer specifying the number of regimes under the null hypothesis.}
+
+\item{exog}{Boolean, \code{TRUE} when the model has exogenous regressors.}
 }
 \value{
 LRT statistic

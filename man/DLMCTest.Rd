@@ -9,7 +9,7 @@ DLMCTest(Y, p, control = list())
 \arguments{
 \item{Y}{Series to be tested}
 
-\item{p}{Number of autoregressive lags.}
+\item{p}{Number of autoregressive lags. Must be greater than or equal to 1.}
 
 \item{control}{List with test procedure options including: 
 \itemize{
@@ -21,7 +21,7 @@ DLMCTest(Y, p, control = list())
 \value{
 List of class \code{DLMCTest} (\code{S3} object) with attributes including: 
 \itemize{
-  \item mdl_h0: List with restricted model attributes. This will be of class \code{ARmdl} if \code{p>0} or \code{Nmdl} otherwise (\code{S3} objects). See \code{\link{ARmdl}} or \code{\link{Nmdl}}.    
+  \item mdl_h0: List with restricted model attributes, of class \code{ARmdl} (\code{S3} object). See \code{\link{ARmdl}}.
   \item theta: Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
   \item S0: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017).
   \item F0_min: Test statistic value for min version of Local Monte Carlo moment-based test.

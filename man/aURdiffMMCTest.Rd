@@ -24,7 +24,7 @@ and put the unit-root point in \code{box_include}).}
 
 \item{control_diff}{List with test procedure options for the DIFFERENCED
 component. Default \code{NULL} derives it from \code{control} by removing
-the levels-specific box settings -- \code{box_include} (whose length is
+the levels-specific box settings -- \code{box_include} and \code{estim_union} (whose length is
 the levels parameter vector's), \code{phi_low}/\code{phi_upp}, the
 boundary controls, and any vector-valued \code{eps} -- and restoring
 \code{stationary_constraint = TRUE}, since the differenced component is

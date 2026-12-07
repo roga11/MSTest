@@ -2,14 +2,14 @@
 % Please edit documentation in R/RcppExports.R
 \name{calcResid_MSARXmdl}
 \alias{calcResid_MSARXmdl}
-\title{Markov-switching autoregressive model residuals}
+\title{Markov-switching ARX model residuals}
 \usage{
 calcResid_MSARXmdl(mdl, mu, k)
 }
 \arguments{
 \item{mdl}{List containing relevant parameters.}
 
-\item{mu}{Vector with mean in each regime.}
+\item{mu}{A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.}
 
 \item{k}{number of regimes. Must be greater than or equal to \code{2}.}
 }
@@ -17,6 +17,6 @@ calcResid_MSARXmdl(mdl, mu, k)
 A (\code{TxM}) matrix of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
 }
 \description{
-This function computes residuals of a Markov-switching autoregressive model.
+This function computes residuals of a Markov-switching ARX model.
 }
 \keyword{internal}

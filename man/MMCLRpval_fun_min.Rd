@@ -40,9 +40,13 @@ MMCLRpval_fun_min(
 
 \item{lambda}{Double determining penalty on nonlinear constraint.}
 
-\item{stationary_constraint}{Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).}
+\item{stationary_constraint}{Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.}
 
 \item{thtol}{double determining the convergence criterion used during estimation.}
+
+\item{Z}{Matrix of exogenous regressors, or \code{NULL}.}
+
+\item{exog}{Boolean, \code{TRUE} when the model has exogenous regressors.}
 
 \item{mdl_h0_control}{List with controls/options used to estimate restricted model.}
 
@@ -53,9 +57,9 @@ MMCLRpval_fun_min(
 \item{predrawn_state_rand}{Optional matrix of pre-drawn U[0,1] for state transitions.}
 }
 \value{
-negative MMC p-value
+Minus the value of \code{MMCLRpval_fun} at \code{theta}.
 }
 \description{
-This function computes the (negative) Maximum Monte Carlo P-value.
+This function returns minus the value of \code{\link{MMCLRpval_fun}} at \code{theta}, for optimizers that minimize.
 }
 \keyword{internal}

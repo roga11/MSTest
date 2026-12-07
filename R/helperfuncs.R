@@ -1,6 +1,6 @@
 #' @title Companion Matrix
 #'
-#' @description This function converts the (\code{q x 1})  vector of constants and (\code{q x qp}) matrix of autoregressive coefficients into (\code{qp x qp}) matrix belonging to the companion form
+#' @description This function converts the (\code{q x qp}) matrix of autoregressive coefficients into the (\code{qp x qp}) matrix of the companion form.
 #'
 #' @param phi matrix of dimension (\code{q x qp}) containing autoregressive coefficients.
 #' @param p integer for number of autoregressive lags.
@@ -105,7 +105,7 @@ argrid_MSARmdl <- function(mu, sig, k, ar, msmu, msvar){
 #' @param msmu Boolean indicator. If \code{TRUE} mean is subject to change. If \code{FALSE} mean is constant across regimes.
 #' @param msvar Boolean indicator. If \code{TRUE} variance is subject to change. If \code{FALSE} variance is constant across regimes.
 #'
-#' @return List with M regime specific (\code{q x k}) matrices of means, List with \code{M} regime specific covariance matrices, and vector indicating the corresponded \code{1,..., k} regime. 
+#' @return List with \code{M} regime specific (\code{q x (ar+1)}) matrices of means (column \code{j} holds the means of the regimes at lag \code{j-1}), List with \code{M} regime specific covariance matrices, and vector indicating the corresponded \code{1,..., k} regime. 
 #' 
 #' @keywords internal
 #' 
@@ -143,7 +143,8 @@ argrid_MSVARmdl <- function(mu, sigma, k, ar, msmu, msvar){
 #' bound is treated as known and has no standard error (\code{NA}; \code{se_fixed}
 #' is \code{TRUE}). This applies to
 #' \itemize{
-#'   \item a regime variance at the variance floor (\code{em_variance_constraint});
+#'   \item a regime variance at the variance floor (\code{variance_constraint}) or at the
+#'     ceiling (\code{variance_constraint_upp});
 #'     for several series the whole covariance matrix of that regime;
 #'   \item a transition probability at the bound set by
 #'     \code{transition_constraint} (under EM or MLE), or within \code{1/n} of 0 or 1, where
@@ -210,8 +211,8 @@ argrid_MSVARmdl <- function(mu, sigma, k, ar, msmu, msvar){
 #'     \code{theta} without one transition probability per column (the last
 #'     entry of each column, the first entry of the last column), which the
 #'     column sum determines.
-#'   \item nearPD_used: always \code{FALSE}; kept for compatibility (it reported
-#'     whether the Hessian had been modified, which no longer happens).
+#'   \item nearPD_used: always \code{FALSE}, since the Hessian is never modified; the
+#'     element is kept so that code reading it still works.
 #' }
 #'
 #' @references Andrews, D. W. K. (1999). "Estimation When a Parameter Is on a Boundary." \emph{Econometrica}, 67(6), 1341-1383.
@@ -1019,7 +1020,7 @@ thetaSE <- function(mdl){
 #'   the least persistent (transient) regime and the last state is the most
 #'   persistent. Estimation is invariant to regime relabeling, so a fitted
 #'   model's labels are otherwise arbitrary; this makes them deterministic.
-#'   Never called automatically by any estimation or testing function.
+#'   The estimation functions do not call it. Among the testing functions, only the boundary procedures call it on the null fit (\code{\link{MMCLRTest}} with \code{box_boundary}, and \code{\link{aBfixLMCTest}}).
 #'
 #' @param mdl A fitted \code{HMmdl}, \code{MSARmdl} or \code{MSVARmdl} object
 #'   (the exogenous variants \code{MSARXmdl}/\code{MSVARXmdl} return one of
@@ -1439,7 +1440,7 @@ thetaSE_louis <- function(mdl) {
 
 #' @title Intercept from mu for MSARmdl
 #' 
-#' @description This function computes the intercept for each regime k for an Markov switching AR model
+#' @description This function computes the intercept for each regime k for a Markov switching AR model
 #'
 #' @param mdl List with model properties
 #'
@@ -1458,11 +1459,11 @@ interMSARmdl <- function(mdl){
 
 #' @title Intercept from mu for MSVARmdl
 #' 
-#' @description This function computes the intercept for each regime k for an Markov switching VAR model
+#' @description This function computes the intercept for each regime k for a Markov switching VAR model
 #'
 #' @param mdl List with model properties
 #'
-#' @return a \code{(k x q)} vector of intercepts
+#' @return a \code{(k x q)} matrix. Row \code{j} holds the first \code{q} entries of \code{(I - F)(mu_j', 0, ..., 0)'}, where \code{F} is the companion matrix; this is the intercept of regime \code{j} only when \code{p = 1}.
 #' 
 #' @keywords internal
 #' 
@@ -1671,15 +1672,17 @@ interMSVARmdl <- function(mdl){
 
 #' @title Hidden Markov model maximum likelihood estimation
 #'
-#' @description This function computes estimate a Hidden Markov model using MLE.
+#' @description This function estimates a Hidden Markov model by maximum likelihood.
 #'
 #' @param theta_0 vector containing initial values to use in optimization
 #' @param mdl_in List with model properties (can be obtained from estimating linear model i.e., using \code{\link{ARmdl}})
 #' @param k integer determining the number of regimes
 #' @param optim_options List containing 
 #' \itemize{
-#'  \item maxit: maximum number of iterations.
-#'  \item thtol: convergence criterion.
+#'  \item maxit: maximum number of evaluations of the objective function (\code{maxeval} of \code{\link[nloptr]{slsqp}}).
+#'  \item thtol: relative tolerance on the parameters (\code{xtol_rel} of \code{\link[nloptr]{slsqp}}).
+#'  \item mle_theta_low: optional vector of lower bounds on the parameters (\code{NULL} for none).
+#'  \item mle_theta_upp: optional vector of upper bounds on the parameters (\code{NULL} for none).
 #'}
 #'
 #' @return List with model attributes
@@ -1746,15 +1749,17 @@ HMmdl_mle <- function(theta_0, mdl_in, k, optim_options){
 
 #' @title Markov-switching autoregressive maximum likelihood estimation
 #' 
-#' @description This function computes estimate a Markov-switching autoregressive model using MLE.
+#' @description This function estimates a Markov-switching autoregressive model by maximum likelihood.
 #' 
 #' @param theta_0 vector containing initial values to use in optimization
 #' @param mdl_in List with model properties (can be obtained from estimating linear model i.e., using \code{\link{ARmdl}})
 #' @param k integer determining the number of regimes
 #' @param optim_options List containing 
 #' \itemize{
-#'  \item maxit: maximum number of iterations.
-#'  \item thtol: convergence criterion.
+#'  \item maxit: maximum number of evaluations of the objective function (\code{maxeval} of \code{\link[nloptr]{slsqp}}).
+#'  \item thtol: relative tolerance on the parameters (\code{xtol_rel} of \code{\link[nloptr]{slsqp}}).
+#'  \item mle_theta_low: optional vector of lower bounds on the parameters (\code{NULL} for none).
+#'  \item mle_theta_upp: optional vector of upper bounds on the parameters (\code{NULL} for none).
 #'}
 #'
 #' @return List with model attributes
@@ -1860,15 +1865,17 @@ MSARmdl_mle <- function(theta_0, mdl_in, k, optim_options){
 
 #' @title Markov-switching vector autoregressive maximum likelihood estimation
 #' 
-#' @description This function computes estimate a Markov-switching vector autoregressive model using MLE.
+#' @description This function estimates a Markov-switching vector autoregressive model by maximum likelihood.
 #' 
 #' @param theta_0 vector containing initial values to use in optimization
 #' @param mdl_in List with model properties (can be obtained from estimating linear model i.e., using \code{\link{VARmdl}})
 #' @param k integer determining the number of regimes
 #' @param optim_options List containing 
 #' \itemize{
-#'  \item maxit: maximum number of iterations.
-#'  \item thtol: convergence criterion.
+#'  \item maxit: maximum number of evaluations of the objective function (\code{maxeval} of \code{\link[nloptr]{slsqp}}).
+#'  \item thtol: relative tolerance on the parameters (\code{xtol_rel} of \code{\link[nloptr]{slsqp}}).
+#'  \item mle_theta_low: optional vector of lower bounds on the parameters (\code{NULL} for none).
+#'  \item mle_theta_upp: optional vector of upper bounds on the parameters (\code{NULL} for none).
 #'}
 #'
 #' @return List with model attributes

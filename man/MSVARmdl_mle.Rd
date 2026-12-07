@@ -15,14 +15,16 @@ MSVARmdl_mle(theta_0, mdl_in, k, optim_options)
 
 \item{optim_options}{List containing 
 \itemize{
- \item maxit: maximum number of iterations.
- \item thtol: convergence criterion.
+ \item maxit: maximum number of evaluations of the objective function (\code{maxeval} of \code{\link[nloptr]{slsqp}}).
+ \item thtol: relative tolerance on the parameters (\code{xtol_rel} of \code{\link[nloptr]{slsqp}}).
+ \item mle_theta_low: optional vector of lower bounds on the parameters (\code{NULL} for none).
+ \item mle_theta_upp: optional vector of upper bounds on the parameters (\code{NULL} for none).
 }}
 }
 \value{
 List with model attributes
 }
 \description{
-This function computes estimate a Markov-switching vector autoregressive model using MLE.
+This function estimates a Markov-switching vector autoregressive model by maximum likelihood.
 }
 \keyword{internal}

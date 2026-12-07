@@ -16,14 +16,14 @@ ARmdl(Y, p, control = list())
   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
   \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
   \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the ordinary least-squares fit, including a nonstationary one. At \code{p = 1} the constrained fit is exact -- the clip of the unconstrained coefficient, with the remaining coefficients re-solved exactly at the constrained value; for \code{p >= 2} the autoregressive block is moved by a root-scaling projection of the offending companion eigenvalues (a projection, not the constrained least-squares optimizer). Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests
-    themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+    themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 }}
 }
 \value{
 List of class \code{ARmdl} (\code{S3} object) with model attributes including:
 \itemize{
   \item y: a \code{(T-p x 1)} matrix of observations.
-  \item X: a \code{(T-p x p + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+  \item X: a \code{(T-p x (1 + p))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}) and the lagged observations.
   \item x: a \code{(T-p x p)} matrix of lagged observations.
   \item fitted: a \code{(T-p x 1)} matrix of fitted values.
   \item resid: a \code{(T-p x 1)} matrix of residuals.
@@ -33,7 +33,7 @@ List of class \code{ARmdl} (\code{S3} object) with model attributes including:
   \item phi: estimates of autoregressive coefficients.
   \item stdev: estimated standard deviation of the process.
   \item sigma: estimated variance of the process.
-  \item theta: vector containing: \code{mu}, \code{sigma}, and \code{phi}.
+  \item theta: vector containing: \code{mu}, \code{phi}, and \code{sigma}.
   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
   \item theta_sig_ind: vector indicating location of variance with \code{1} and \code{0} otherwise.
   \item theta_var_ind: vector indicating location of variance with \code{1} and \code{0} otherwise. This is the same as \code{theta_sig_ind} in \code{ARmdl}.
@@ -50,13 +50,13 @@ List of class \code{ARmdl} (\code{S3} object) with model attributes including:
   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-  \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+  \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 }
 }
 \description{
-This function estimates an autoregresive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching autoregressive model with \code{k} regimes.
+This function estimates an autoregressive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching autoregressive model with \code{k} regimes.
 }
 \examples{
 set.seed(1234)

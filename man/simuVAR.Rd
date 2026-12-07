@@ -24,7 +24,7 @@ simuVAR(mdl_h0, burnin = 100)
 List with simulated vector autoregressive series and its DGP parameters.
 }
 \description{
-This function simulates a vector autoregresive process.
+This function simulates a vector autoregressive process.
 }
 \examples{
 set.seed(1234)

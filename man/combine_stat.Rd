@@ -15,7 +15,7 @@ combine_stat(stats, params, type)
 is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.}
 }
 \value{
-A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+A (\code{l x 1}) vector with one combined statistic per row of \code{stats}.
 }
 \description{
 This function is used to combine the four moment-based p-values as in eq. \code{17} and \code{18} of Dufour & Luger 2017.

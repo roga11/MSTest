@@ -249,7 +249,7 @@ arma::vec chpStat(List mdl, double rho_b, bool msvar){
 //'   back into R per replication).
 //'
 //' @param mdl List containing model attributes (see \code{\link{ARmdl}}):
-//'   \code{n}, \code{mu}, \code{sigma}, \code{phi}.
+//'   \code{n}, \code{p}, \code{mu}, \code{sigma}, \code{phi}.
 //' @param rho_b Number determining bounds for the grid search over \code{rho}.
 //' @param N Number of bootstrap replications.
 //' @param msvar Boolean. If \code{TRUE}, the alternative has switching mean

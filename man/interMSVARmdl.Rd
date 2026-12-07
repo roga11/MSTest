@@ -10,9 +10,9 @@ interMSVARmdl(mdl)
 \item{mdl}{List with model properties}
 }
 \value{
-a \code{(k x q)} vector of intercepts
+a \code{(k x q)} matrix. Row \code{j} holds the first \code{q} entries of \code{(I - F)(mu_j', 0, ..., 0)'}, where \code{F} is the companion matrix; this is the intercept of regime \code{j} only when \code{p = 1}.
 }
 \description{
-This function computes the intercept for each regime k for an Markov switching VAR model
+This function computes the intercept for each regime k for a Markov switching VAR model
 }
 \keyword{internal}

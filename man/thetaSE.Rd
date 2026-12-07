@@ -29,8 +29,8 @@ List provided as input with additional elements:
     \code{theta} without one transition probability per column (the last
     entry of each column, the first entry of the last column), which the
     column sum determines.
-  \item nearPD_used: always \code{FALSE}; kept for compatibility (it reported
-    whether the Hessian had been modified, which no longer happens).
+  \item nearPD_used: always \code{FALSE}, since the Hessian is never modified; the
+    element is kept so that code reading it still works.
 }
 }
 \description{
@@ -42,7 +42,8 @@ model constructors and all test functions use this routine.
 bound is treated as known and has no standard error (\code{NA}; \code{se_fixed}
 is \code{TRUE}). This applies to
 \itemize{
-  \item a regime variance at the variance floor (\code{em_variance_constraint});
+  \item a regime variance at the variance floor (\code{variance_constraint}) or at the
+    ceiling (\code{variance_constraint_upp});
     for several series the whole covariance matrix of that regime;
   \item a transition probability at the bound set by
     \code{transition_constraint} (under EM or MLE), or within \code{1/n} of 0 or 1, where

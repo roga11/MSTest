@@ -15,7 +15,7 @@ estimMdl(Y, p, q, k, Z = NULL, control = list())
 
 \item{k}{integer specifying the number of regimes.}
 
-\item{Z}{exogeneous regressors. Defualt is NULL.}
+\item{Z}{exogenous regressors. Default is NULL.}
 
 \item{control}{List with control options for model estimation. For default values, see description of model being estimated.}
 }

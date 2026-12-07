@@ -8,7 +8,7 @@ CHPbootCV(mdl, rho_b, N, msvar, burnin = 100L)
 }
 \arguments{
 \item{mdl}{List containing model attributes (see \code{\link{ARmdl}}):
-\code{n}, \code{mu}, \code{sigma}, \code{phi}.}
+\code{n}, \code{p}, \code{mu}, \code{sigma}, \code{phi}.}
 
 \item{rho_b}{Number determining bounds for the grid search over \code{rho}.}
 

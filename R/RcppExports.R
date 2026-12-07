@@ -99,7 +99,7 @@ chpStat <- function(mdl, rho_b, msvar) {
 #'   back into R per replication).
 #'
 #' @param mdl List containing model attributes (see \code{\link{ARmdl}}):
-#'   \code{n}, \code{mu}, \code{sigma}, \code{phi}.
+#'   \code{n}, \code{p}, \code{mu}, \code{sigma}, \code{phi}.
 #' @param rho_b Number determining bounds for the grid search over \code{rho}.
 #' @param N Number of bootstrap replications.
 #' @param msvar Boolean. If \code{TRUE}, the alternative has switching mean
@@ -128,6 +128,7 @@ CHPbootCV <- function(mdl, rho_b, N, msvar, burnin = 100L) {
 #' @param q integer specifying the number of series.
 #' @param k integer specifying the number of regimes.
 #' @param burnin integer specifying the number of observations to drop from beginning of simulation.
+#' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 #' 
 #' @return List with simulated process properties. 
 #' 
@@ -150,6 +151,7 @@ simuMdl <- function(mdl_h0, p, q, k, burnin, exog) {
 #' @param p integer specifying the number of autoregressive lags.
 #' @param q integer specifying the number of series.
 #' @param k0 integer specifying the number of regimes.
+#' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 #' 
 #' @return List with model properties
 #' 
@@ -170,6 +172,7 @@ mdledit <- function(mdl_h0, theta_h0, p, q, k0, exog) {
 #' @param p integer specifying the number of autoregressive lags.
 #' @param q integer specifying the number of series.
 #' @param k0 integer specifying the number of regimes under the null hypothesis.
+#' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 #' 
 #' @return LRT statistic
 #' 
@@ -197,6 +200,7 @@ compu_tstat <- function(theta_h0, mdl_h0, LT_h1, p, q, k0, exog) {
 #' @param k1 integer specifying the number of regimes under the alternative hypothesis.
 #' @param N integer specifying the number of replications.
 #' @param burnin integer specifying the number of observations to drop from beginning of simulation.
+#' @param Z Matrix of exogenous regressors, or \code{NULL}.
 #' @param mdl_h0_control List with controls/options used to estimate restricted model.
 #' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 #' @param predrawn_eps Optional list of pre-drawn standard normal matrices for fixed-error simulation.
@@ -218,7 +222,7 @@ LR_samp_dist <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_contro
 
 #' @title Monte Carlo Likelihood Ratio Test P-value Function
 #'
-#' @description This function computes the Maximum Monte Carlo P-value.
+#' @description This function computes the Monte Carlo p-value at one candidate value \code{theta_h0} of the parameters of the null model; the maximization over candidates is done by the optimizer that calls it (see \code{\link{MMCLRTest}}).
 #' When pre-drawn innovations are provided, the same fixed draws are used
 #' for every theta evaluation (Dufour 2006, Proposition 4.2).
 #'
@@ -230,14 +234,16 @@ LR_samp_dist <- function(mdl_h0, k1, N, burnin, Z, mdl_h0_control, mdl_h1_contro
 #' @param burnin integer specifying the number of observations to drop from beginning of simulation.
 #' @param workers Integer determining the number of workers to use for parallel computing.
 #' @param lambda Double determining penalty on nonlinear constraint.
-#' @param stationary_constraint Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).
+#' @param stationary_constraint Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.
 #' @param thtol double determining the convergence criterion used during estimation.
+#' @param Z Matrix of exogenous regressors, or \code{NULL}.
+#' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 #' @param mdl_h0_control List with controls/options used to estimate restricted model.
 #' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 #' @param predrawn_eps Optional list of pre-drawn standard normal matrices (fixed across theta evaluations).
 #' @param predrawn_state_rand Optional matrix of pre-drawn U[0,1] for state transitions.
 #'
-#' @return MMC p-value
+#' @return Monte Carlo p-value at \code{theta_h0}, or a negative penalty for a candidate that is rejected or cannot be simulated.
 #'
 #' @keywords internal
 #'
@@ -248,7 +254,7 @@ MMCLRpval_fun <- function(theta_h0, mdl_h0, k1, LRT_0, N, burnin, workers, lambd
 
 #' @title Monte Carlo Likelihood Ratio Test P-value Function
 #'
-#' @description This function computes the (negative) Maximum Monte Carlo P-value.
+#' @description This function returns minus the value of \code{\link{MMCLRpval_fun}} at \code{theta}, for optimizers that minimize.
 #'
 #' @param theta vector of parameter values being considered.
 #' @param mdl_h0 List with restricted model properties.
@@ -258,14 +264,16 @@ MMCLRpval_fun <- function(theta_h0, mdl_h0, k1, LRT_0, N, burnin, workers, lambd
 #' @param burnin integer specifying the number of observations to drop from beginning of simulation.
 #' @param workers Integer determining the number of workers to use for parallel computing.
 #' @param lambda Double determining penalty on nonlinear constraint.
-#' @param stationary_constraint Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).
+#' @param stationary_constraint Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.
 #' @param thtol double determining the convergence criterion used during estimation.
+#' @param Z Matrix of exogenous regressors, or \code{NULL}.
+#' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 #' @param mdl_h0_control List with controls/options used to estimate restricted model.
 #' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 #' @param predrawn_eps Optional list of pre-drawn standard normal matrices (fixed across theta evaluations).
 #' @param predrawn_state_rand Optional matrix of pre-drawn U[0,1] for state transitions.
 #'
-#' @return negative MMC p-value
+#' @return Minus the value of \code{MMCLRpval_fun} at \code{theta}.
 #'
 #' @keywords internal
 #'
@@ -320,7 +328,7 @@ sim_DLmoments <- function(Tsize, N) {
 #' @param type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values 
 #' is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 #' 
-#' @return A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+#' @return A (\code{l x 1}) vector with one combined statistic per row of \code{stats}.
 #' 
 #' @keywords internal
 #' 
@@ -339,11 +347,11 @@ combine_stat <- function(stats, params, type) {
 
 #' @title Loop for \code{\link{approxDistDL}}
 #'
-#' @description This function performs the loop in required in \code{\link{approxDistDL}}. 
+#' @description This function performs the loop required in \code{\link{approxDistDL}}. 
 #' 
-#' @param SN2 A (\code{T x 4}) matrix of  test-statistics.
+#' @param SN2 A (\code{N2 x 4}) matrix of simulated test statistics, one row per simulated sample.
 #' 
-#' @return The test statistics from simulated data. Used for NLS to get \code{params} needed to combine p-values.
+#' @return A matrix of the size of \code{SN2}: entry (i, m) is the share of the values in column m that are smaller than \code{SN2[i, m]}. Used for NLS to get \code{params} needed to combine p-values.
 #' 
 #' @keywords internal
 #' 
@@ -357,18 +365,18 @@ approx_dist_loop <- function(SN2) {
 
 #' @title Moment-based MMC test p-value 
 #'
-#' @description This functions is used by numerical optimization algorithms for find maximum p-value given parameter vector \code{theta}.
+#' @description This function computes the Monte Carlo p-value at a candidate value \code{theta}; numerical optimization algorithms call it to find the maximum p-value.
 #'
-#' @param theta Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
+#' @param theta Candidate value of the autoregressive coefficients (the nuisance parameters), a point of the search box.
 #' @param y series being tested.
 #' @param x lagged values of series.
 #' @param params A (\code{2 x 4}) matrix with parameters to combine test statistics. See \code{\link{approxDistDL}}.
-#' @param sim_stats A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+#' @param sim_stats A (\code{N x 1}) vector with the simulated combined test statistics.
 #' @param pval_type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 #' @param stationary_ind Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 #' @param lambda Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
 #' 
-#' @return Maximized Monte Carlo p-value.
+#' @return Monte Carlo p-value at \code{theta}, or \code{-lambda} for a candidate that is not stationary (when \code{stationary_ind = TRUE}).
 #' 
 #' @keywords internal
 #' 
@@ -382,18 +390,18 @@ DLMMCpval_fun <- function(theta, y, x, params, sim_stats, pval_type, stationary_
 
 #' @title Moment-based MMC test (negative) p-value 
 #'
-#' @description This functions is used by numerical optimization algorithms for find negative of maximum p-value given parameter vector \code{theta}.
+#' @description This function returns minus the value of \code{\link{DLMMCpval_fun}} at \code{theta}, for optimizers that minimize.
 #'
-#' @param theta Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
+#' @param theta Candidate value of the autoregressive coefficients (the nuisance parameters), a point of the search box.
 #' @param y series being tested.
 #' @param x lagged values of series.
 #' @param params A (\code{2 x 4}) matrix with parameters to combine test statistics. See \code{\link{approxDistDL}}.
-#' @param sim_stats A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+#' @param sim_stats A (\code{N x 1}) vector with the simulated combined test statistics.
 #' @param pval_type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 #' @param stationary_ind Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 #' @param lambda Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
 #'
-#' @return Negative Maximized Monte Carlo p-value. 
+#' @return Minus the value of \code{DLMMCpval_fun} at \code{theta}.
 #' 
 #' @keywords internal
 #' 
@@ -483,12 +491,12 @@ limP <- function(P) {
 
 #' @title Lagged Time Series Data
 #' 
-#' @description This function takes a (\code{T x 1}) vector \code{Y} and returns the (\code{T-p x 1}) vector \code{y} and the (\code{T-p x p}) matrix of lagged observations.
+#' @description This function takes a (\code{T x N}) matrix \code{Y} and returns the (\code{T-p x N}) matrix \code{y} and the (\code{T-p x pN}) matrix of lagged observations.
 #' 
-#' @param Y Vector with time series observations.
+#' @param Y Matrix with time series observations, one column per series.
 #' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{1}.
 #' 
-#' @return List with vector \code{y} (vector of lagged \code{Y}) and matrix \code{X} of lagged observations.
+#' @return List with matrix \code{y} (\code{Y} without its first \code{p} rows) and matrix \code{X} of lagged observations.
 #' 
 #' @keywords internal
 #' 
@@ -507,7 +515,7 @@ ts_lagged <- function(Y, p) {
 #' @param msmu Boolean indicating if the mean switches with regime.
 #' @param msvar Boolean indicating if the variance switches with regime. 
 #' 
-#' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+#' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), variances (\code{sig}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and variances of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 #' 
 #' @keywords internal
 #' 
@@ -527,7 +535,7 @@ paramList_MSARmdl <- function(theta, p, k, msmu, msvar) {
 #' @param msmu Boolean indicating if the mean switches with regime.
 #' @param msvar Boolean indicating if the variance switches with regime. 
 #' 
-#' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+#' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), regressor coefficients (\code{betaZ}), variances (\code{sig}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and variances of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 #' 
 #' @keywords internal
 #' 
@@ -547,7 +555,7 @@ paramList_MSARXmdl <- function(theta, p, k, qz, msmu, msvar) {
 #' @param msmu Boolean indicating if the mean switches with regime.
 #' @param msvar Boolean indicating if the variance switches with regime. 
 #' 
-#' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+#' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), covariance matrices (\code{sigma}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and covariance matrices of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 #' 
 #' @keywords internal
 #' 
@@ -568,7 +576,7 @@ paramList_MSVARmdl <- function(theta, q, p, k, msmu, msvar) {
 #' @param msmu Boolean indicating if the mean switches with regime.
 #' @param msvar Boolean indicating if the variance switches with regime. 
 #' 
-#' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+#' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), regressor coefficients (\code{betaZ}), covariance matrices (\code{sigma}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and covariance matrices of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 #' 
 #' @keywords internal
 #' 
@@ -582,7 +590,7 @@ paramList_MSVARXmdl <- function(theta, q, p, k, qz, msmu, msvar) {
 #' @description This function computes residuals of a Markov-switching autoregressive model.
 #' 
 #' @param mdl List containing relevant parameters.
-#' @param mu Vector with mean in each regime.
+#' @param mu A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.
 #' @param k number of regimes. Must be greater than or equal to \code{2}. 
 #' 
 #' @return A (\code{TxM}) matrix of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -594,12 +602,12 @@ calcResid_MSARmdl <- function(mdl, mu, k) {
     .Call(`_MSTest_calcResid_MSARmdl`, mdl, mu, k)
 }
 
-#' @title Markov-switching autoregressive model residuals
+#' @title Markov-switching ARX model residuals
 #' 
-#' @description This function computes residuals of a Markov-switching autoregressive model.
+#' @description This function computes residuals of a Markov-switching ARX model.
 #' 
 #' @param mdl List containing relevant parameters.
-#' @param mu Vector with mean in each regime.
+#' @param mu A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.
 #' @param k number of regimes. Must be greater than or equal to \code{2}. 
 #' 
 #' @return A (\code{TxM}) matrix of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -616,7 +624,7 @@ calcResid_MSARXmdl <- function(mdl, mu, k) {
 #' @description This function computes residuals of a Markov-switching vector autoregressive model. 
 #' 
 #' @param mdl List containing relevant parameters.
-#' @param mu Vector with mean in each regime.
+#' @param mu List of \code{M} (\code{q x (p+1)}) matrices, one per extended state; column \code{j} holds the means of the regimes at lag \code{j-1}.
 #' @param k Number of regimes. Must be greater than or equal to \code{2}. 
 #' 
 #' @return List with \code{M} (\code{Txq}) matrices of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -633,7 +641,7 @@ calcResid_MSVARmdl <- function(mdl, mu, k) {
 #' @description This function computes residuals of a Markov-switching VARX model. 
 #' 
 #' @param mdl List containing relevant parameters.
-#' @param mu Vector with mean in each regime.
+#' @param mu List of \code{M} (\code{q x (p+1)}) matrices, one per extended state; column \code{j} holds the means of the regimes at lag \code{j-1}.
 #' @param k Number of regimes. Must be greater than or equal to \code{2}. 
 #' 
 #' @return List with \code{M} (\code{Txq}) matrices of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -765,7 +773,7 @@ initVals_MSVARXmdl <- function(mdl, k) {
 #' 
 #' @description This function computes the Monte Carlo P-value.
 #' 
-#' @param test_stat Test statistic under the alternative (e.g. \code{S_0}).
+#' @param test_stat Test statistic computed from the observed sample.
 #' @param null_vec A (\code{N x 1}) vector with test statistic under the null hypothesis.
 #' @param type String determining the type of test. Options are \code{"geq"} (right/upper-tail test; the default), \code{"leq"} (left/lower-tail test), \code{"two-tailed"} (or \code{"two-tail"}; two-sided test), and \code{"absolute"} (or \code{"abs"}; the upper-tail rule, intended for non-negative statistics). An unrecognized value raises an error.
 #' 
@@ -779,9 +787,9 @@ MCpval <- function(test_stat, null_vec, type = "geq") {
     .Call(`_MSTest_MCpval`, test_stat, null_vec, type)
 }
 
-#' @title Standard normal errors using box Muller 
+#' @title Standard normal errors
 #' 
-#' @description This function generates uncorrelated standard normal processes using box Muller method.
+#' @description This function generates uncorrelated standard normal processes with \code{arma::randn}, which draws from the random number generator of R, so the draws follow \code{set.seed()}.
 #' 
 #' @param n Integer determining the length of the process to be simulated
 #' @param q  Integer determining the number of processes to be simulated
@@ -1017,7 +1025,7 @@ simuMSVARX_cpp <- function(mdl_h0, burnin = 100L) {
 #'   \item Z: A (\code{T x qz}) matrix with exogenous regressors (Optional) and where qz is the number of exogenous variables.
 #'   \item betaZ: A (\code{qz x q}) matrix  true coefficients on exogenous regressors (Optional) and where qz is the number of exogenous variables.
 #' }
-#' @param burnin Number of simulated observations to remove from beginning. Default is \code{100}.
+#' @param burnin Number of simulated observations to remove from beginning. Default is \code{0}.
 #' @param exog bool determining if there are exogenous variables (\code{true}) or not (\code{false}). Default is \code{false}.
 #' 
 #' @return List with simulated series and its DGP parameters.
@@ -1037,8 +1045,8 @@ simuNorm_cpp <- function(mdl_h0, burnin = 0L, exog = FALSE) {
 #' \itemize{
 #'   \item n: Length of series.
 #'   \item k: Number of regimes.
-#'   \item mu: A (\code{k x q}) vector of means.
-#'   \item sigma: A (\code{q x q}) covariance matrix.
+#'   \item mu: A (\code{k x q}) matrix of means.
+#'   \item sigma: List with \code{k} (\code{q x q}) covariance matrices, one per regime.
 #'   \item q: Number of series.
 #'   \item P: A (\code{k x k}) transition matrix (columns must sum to one).
 #'   \item eps: An optional (\code{T+burnin x q}) matrix with standard normal errors to be used. Errors will be generated if not provided.
@@ -1139,7 +1147,7 @@ logLike_VARXmdl <- function(theta, mdl) {
 
 #' @title Hidden Markov model log-likelihood function 
 #' 
-#' @description This function computes the log-likelihood for a markov-switching autoregressive model.
+#' @description This function computes the log-likelihood for a Hidden Markov model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1156,7 +1164,7 @@ logLike_HMmdl <- function(theta, mdl, k) {
 
 #' @title Hidden Markov model log-likelihood function  (minimization version)
 #' 
-#' @description This function computes the (negative) log-likelihood for a markov-switching autoregressive model.
+#' @description This function computes the (negative) log-likelihood for a Hidden Markov model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1309,7 +1317,7 @@ logLike_MSVARXmdl_min <- function(theta, mdl, k) {
 
 #' @title Hidden Markov model log-likelihood function 
 #' 
-#' @description This function computes the log-likelihood for a Hidden Markov model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+#' @description This function computes the log-likelihood for a Hidden Markov model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Hidden Markov model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1326,7 +1334,7 @@ ExpectationM_HMmdl <- function(theta, mdl, k) {
 
 #' @title Markov-switching autoregressive log-likelihood function 
 #' 
-#' @description This function computes the log-likelihood for a markov-switching autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+#' @description This function computes the log-likelihood for a Markov-switching autoregressive model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1343,7 +1351,7 @@ ExpectationM_MSARmdl <- function(theta, mdl, k) {
 
 #' @title Markov-switching ARX log-likelihood function 
 #' 
-#' @description This function computes the log-likelihood for a markov-switching autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
+#' @description This function computes the log-likelihood for a Markov-switching ARX model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1360,7 +1368,7 @@ ExpectationM_MSARXmdl <- function(theta, mdl, k) {
 
 #' @title Markov-switching vector autoregressive log-likelihood function
 #' 
-#' @description This function computes the log-likelihood for a markov-switching vector autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+#' @description This function computes the log-likelihood for a Markov-switching vector autoregressive model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching vector autoregressive model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1377,7 +1385,7 @@ ExpectationM_MSVARmdl <- function(theta, mdl, k) {
 
 #' @title Markov-switching VARX log-likelihood function
 #' 
-#' @description This function computes the log-likelihood for a markov-switching VARX model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+#' @description This function computes the log-likelihood for a Markov-switching VARX model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching VARX model.
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
@@ -1471,7 +1479,7 @@ EMaximization_MSARmdl <- function(theta, mdl, MSloglik_output, k) {
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
-#' @param MSloglik_output List with output from \code{\link{ExpectationM_MSARmdl}}.
+#' @param MSloglik_output List with output from \code{\link{ExpectationM_MSARXmdl}}.
 #' @param k Integer determining the number of regimes.
 #' 
 #' @return List with new maximized parameters.
@@ -1507,7 +1515,7 @@ EMaximization_MSVARmdl <- function(theta, mdl, MSloglik_output, k) {
 #' 
 #' @param theta Vector of model parameters.
 #' @param mdl List with model attributes.
-#' @param MSloglik_output List with output from \code{\link{ExpectationM_MSVARmdl}}.
+#' @param MSloglik_output List with output from \code{\link{ExpectationM_MSVARXmdl}}.
 #' @param k Integer determining the number of regimes.
 #'  
 #' @return List with new maximized parameters.

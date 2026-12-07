@@ -26,7 +26,7 @@ simuMSARX(mdl_h0, burnin = 100)
 List with simulated Markov-switching autoregressive process and its DGP properties.
 }
 \description{
-This function simulates a Markov-switching autoregressive process.
+This function simulates a Markov-switching autoregressive process with exogenous regressors.
 }
 \details{
 The regime of the first simulated date is drawn from the stationary distribution of the transition

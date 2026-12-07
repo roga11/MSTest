@@ -94,7 +94,7 @@ arma::mat sim_DLmoments(int Tsize, int N){
 //' @param type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values 
 //' is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 //' 
-//' @return A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+//' @return A (\code{l x 1}) vector with one combined statistic per row of \code{stats}.
 //' 
 //' @keywords internal
 //' 
@@ -139,11 +139,11 @@ arma::vec combine_stat(arma::mat stats, arma::mat params, std::string type){
 // ==============================================================================
 //' @title Loop for \code{\link{approxDistDL}}
 //'
-//' @description This function performs the loop in required in \code{\link{approxDistDL}}. 
+//' @description This function performs the loop required in \code{\link{approxDistDL}}. 
 //' 
-//' @param SN2 A (\code{T x 4}) matrix of  test-statistics.
+//' @param SN2 A (\code{N2 x 4}) matrix of simulated test statistics, one row per simulated sample.
 //' 
-//' @return The test statistics from simulated data. Used for NLS to get \code{params} needed to combine p-values.
+//' @return A matrix of the size of \code{SN2}: entry (i, m) is the share of the values in column m that are smaller than \code{SN2[i, m]}. Used for NLS to get \code{params} needed to combine p-values.
 //' 
 //' @keywords internal
 //' 
@@ -167,18 +167,18 @@ arma::mat approx_dist_loop(arma::mat SN2){
 // ==============================================================================
 //' @title Moment-based MMC test p-value 
 //'
-//' @description This functions is used by numerical optimization algorithms for find maximum p-value given parameter vector \code{theta}.
+//' @description This function computes the Monte Carlo p-value at a candidate value \code{theta}; numerical optimization algorithms call it to find the maximum p-value.
 //'
-//' @param theta Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
+//' @param theta Candidate value of the autoregressive coefficients (the nuisance parameters), a point of the search box.
 //' @param y series being tested.
 //' @param x lagged values of series.
 //' @param params A (\code{2 x 4}) matrix with parameters to combine test statistics. See \code{\link{approxDistDL}}.
-//' @param sim_stats A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+//' @param sim_stats A (\code{N x 1}) vector with the simulated combined test statistics.
 //' @param pval_type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 //' @param stationary_ind Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 //' @param lambda Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
 //' 
-//' @return Maximized Monte Carlo p-value.
+//' @return Monte Carlo p-value at \code{theta}, or \code{-lambda} for a candidate that is not stationary (when \code{stationary_ind = TRUE}).
 //' 
 //' @keywords internal
 //' 
@@ -233,18 +233,18 @@ double DLMMCpval_fun(arma::vec theta, arma::vec y, arma::mat x,
 // ==============================================================================
 //' @title Moment-based MMC test (negative) p-value 
 //'
-//' @description This functions is used by numerical optimization algorithms for find negative of maximum p-value given parameter vector \code{theta}.
+//' @description This function returns minus the value of \code{\link{DLMMCpval_fun}} at \code{theta}, for optimizers that minimize.
 //'
-//' @param theta Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
+//' @param theta Candidate value of the autoregressive coefficients (the nuisance parameters), a point of the search box.
 //' @param y series being tested.
 //' @param x lagged values of series.
 //' @param params A (\code{2 x 4}) matrix with parameters to combine test statistics. See \code{\link{approxDistDL}}.
-//' @param sim_stats A (\code{N x 1}) vector with test statistics. The last element is the test statistic from observed data.
+//' @param sim_stats A (\code{N x 1}) vector with the simulated combined test statistics.
 //' @param pval_type String determining the type of method used to combine p-values. If set to "min" the min method of combining p-values is used as in Tippett 1931 and Wilkinson 1951. If set to "prod" the product of p-values is used as in Fisher 1932 and Pearson 1933.
 //' @param stationary_ind Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 //' @param lambda Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
 //'
-//' @return Negative Maximized Monte Carlo p-value. 
+//' @return Minus the value of \code{DLMMCpval_fun} at \code{theta}.
 //' 
 //' @keywords internal
 //' 

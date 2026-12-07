@@ -16,6 +16,8 @@ simuMdl(mdl_h0, p, q, k, burnin, exog)
 \item{k}{integer specifying the number of regimes.}
 
 \item{burnin}{integer specifying the number of observations to drop from beginning of simulation.}
+
+\item{exog}{Boolean, \code{TRUE} when the model has exogenous regressors.}
 }
 \value{
 List with simulated process properties.

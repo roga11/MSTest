@@ -14,7 +14,7 @@
 \item{h}{max number of prediction periods}
 }
 \value{
-a \code{(h x q)} matrix with predicted value values.
+a \code{(h x q)} matrix with predicted values.
 }
 \description{
 This is a method for the function \code{predict()} for objects of the class \code{ARmdl}.

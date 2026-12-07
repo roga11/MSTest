@@ -297,12 +297,12 @@ arma::vec smooth_fast(const arma::vec& w, const arma::mat& P, int k, int ar) {
 // ==============================================================================
 //' @title Lagged Time Series Data
 //' 
-//' @description This function takes a (\code{T x 1}) vector \code{Y} and returns the (\code{T-p x 1}) vector \code{y} and the (\code{T-p x p}) matrix of lagged observations.
+//' @description This function takes a (\code{T x N}) matrix \code{Y} and returns the (\code{T-p x N}) matrix \code{y} and the (\code{T-p x pN}) matrix of lagged observations.
 //' 
-//' @param Y Vector with time series observations.
+//' @param Y Matrix with time series observations, one column per series.
 //' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{1}.
 //' 
-//' @return List with vector \code{y} (vector of lagged \code{Y}) and matrix \code{X} of lagged observations.
+//' @return List with matrix \code{y} (\code{Y} without its first \code{p} rows) and matrix \code{X} of lagged observations.
 //' 
 //' @keywords internal
 //' 
@@ -342,7 +342,7 @@ arma::mat arP_cpp(arma::mat P, int k, int ar);
 //' @param msmu Boolean indicating if the mean switches with regime.
 //' @param msvar Boolean indicating if the variance switches with regime. 
 //' 
-//' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+//' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), variances (\code{sig}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and variances of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 //' 
 //' @keywords internal
 //' 
@@ -399,7 +399,7 @@ List paramList_MSARmdl(arma::vec theta, int p, int k, bool msmu, bool msvar){
 //' @param msmu Boolean indicating if the mean switches with regime.
 //' @param msvar Boolean indicating if the variance switches with regime. 
 //' 
-//' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+//' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), regressor coefficients (\code{betaZ}), variances (\code{sig}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and variances of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 //' 
 //' @keywords internal
 //' 
@@ -457,7 +457,7 @@ List paramList_MSARXmdl(arma::vec theta, int p, int k, int qz, bool msmu, bool m
 //' @param msmu Boolean indicating if the mean switches with regime.
 //' @param msvar Boolean indicating if the variance switches with regime. 
 //' 
-//' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+//' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), covariance matrices (\code{sigma}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and covariance matrices of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 //' 
 //' @keywords internal
 //' 
@@ -537,7 +537,7 @@ List paramList_MSVARmdl(arma::vec theta, int q, int p, int k, bool msmu, bool ms
 //' @param msmu Boolean indicating if the mean switches with regime.
 //' @param msvar Boolean indicating if the variance switches with regime. 
 //' 
-//' @return List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+//' @return List with the means (\code{mu}), autoregressive coefficients (\code{phi}), regressor coefficients (\code{betaZ}), covariance matrices (\code{sigma}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and covariance matrices of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 //' 
 //' @keywords internal
 //' 
@@ -615,7 +615,7 @@ List paramList_MSVARXmdl(arma::vec theta, int q, int p, int k, int qz, bool msmu
 //' @description This function computes residuals of a Markov-switching autoregressive model.
 //' 
 //' @param mdl List containing relevant parameters.
-//' @param mu Vector with mean in each regime.
+//' @param mu A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.
 //' @param k number of regimes. Must be greater than or equal to \code{2}. 
 //' 
 //' @return A (\code{TxM}) matrix of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -649,12 +649,12 @@ arma::mat calcResid_MSARmdl(List mdl, arma::mat mu, int k){
   return(resid);
 }
 // ==============================================================================
-//' @title Markov-switching autoregressive model residuals
+//' @title Markov-switching ARX model residuals
 //' 
-//' @description This function computes residuals of a Markov-switching autoregressive model.
+//' @description This function computes residuals of a Markov-switching ARX model.
 //' 
 //' @param mdl List containing relevant parameters.
-//' @param mu Vector with mean in each regime.
+//' @param mu A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.
 //' @param k number of regimes. Must be greater than or equal to \code{2}. 
 //' 
 //' @return A (\code{TxM}) matrix of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -699,7 +699,7 @@ arma::mat calcResid_MSARXmdl(List mdl, arma::mat mu, int k){
 //' @description This function computes residuals of a Markov-switching vector autoregressive model. 
 //' 
 //' @param mdl List containing relevant parameters.
-//' @param mu Vector with mean in each regime.
+//' @param mu List of \code{M} (\code{q x (p+1)}) matrices, one per extended state; column \code{j} holds the means of the regimes at lag \code{j-1}.
 //' @param k Number of regimes. Must be greater than or equal to \code{2}. 
 //' 
 //' @return List with \code{M} (\code{Txq}) matrices of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -738,7 +738,7 @@ List calcResid_MSVARmdl(List mdl, List mu, int k){
 //' @description This function computes residuals of a Markov-switching VARX model. 
 //' 
 //' @param mdl List containing relevant parameters.
-//' @param mu Vector with mean in each regime.
+//' @param mu List of \code{M} (\code{q x (p+1)}) matrices, one per extended state; column \code{j} holds the means of the regimes at lag \code{j-1}.
 //' @param k Number of regimes. Must be greater than or equal to \code{2}. 
 //' 
 //' @return List with \code{M} (\code{Txq}) matrices of residuals in each regime \code{M} where \code{M=k^(ar+1)}.
@@ -1115,7 +1115,7 @@ arma::vec initVals_MSVARXmdl(List mdl, int k){
 //' 
 //' @description This function computes the Monte Carlo P-value.
 //' 
-//' @param test_stat Test statistic under the alternative (e.g. \code{S_0}).
+//' @param test_stat Test statistic computed from the observed sample.
 //' @param null_vec A (\code{N x 1}) vector with test statistic under the null hypothesis.
 //' @param type String determining the type of test. Options are \code{"geq"} (right/upper-tail test; the default), \code{"leq"} (left/lower-tail test), \code{"two-tailed"} (or \code{"two-tail"}; two-sided test), and \code{"absolute"} (or \code{"abs"}; the upper-tail rule, intended for non-negative statistics). An unrecognized value raises an error.
 //' 
@@ -1168,9 +1168,9 @@ double MCpval(double test_stat, arma::vec null_vec, Rcpp::String type = "geq"){
 }
 
 // ==============================================================================
-//' @title Standard normal errors using box Muller 
+//' @title Standard normal errors
 //' 
-//' @description This function generates uncorrelated standard normal processes using box Muller method.
+//' @description This function generates uncorrelated standard normal processes with \code{arma::randn}, which draws from the random number generator of R, so the draws follow \code{set.seed()}.
 //' 
 //' @param n Integer determining the length of the process to be simulated
 //' @param q  Integer determining the number of processes to be simulated
@@ -2015,7 +2015,7 @@ List simuMSVARX_cpp(List mdl_h0, int burnin = 100){
 //'   \item Z: A (\code{T x qz}) matrix with exogenous regressors (Optional) and where qz is the number of exogenous variables.
 //'   \item betaZ: A (\code{qz x q}) matrix  true coefficients on exogenous regressors (Optional) and where qz is the number of exogenous variables.
 //' }
-//' @param burnin Number of simulated observations to remove from beginning. Default is \code{100}.
+//' @param burnin Number of simulated observations to remove from beginning. Default is \code{0}.
 //' @param exog bool determining if there are exogenous variables (\code{true}) or not (\code{false}). Default is \code{false}.
 //' 
 //' @return List with simulated series and its DGP parameters.
@@ -2069,8 +2069,8 @@ List simuNorm_cpp(List mdl_h0, int burnin = 0, bool exog = false){
 //' \itemize{
 //'   \item n: Length of series.
 //'   \item k: Number of regimes.
-//'   \item mu: A (\code{k x q}) vector of means.
-//'   \item sigma: A (\code{q x q}) covariance matrix.
+//'   \item mu: A (\code{k x q}) matrix of means.
+//'   \item sigma: List with \code{k} (\code{q x q}) covariance matrices, one per regime.
 //'   \item q: Number of series.
 //'   \item P: A (\code{k x k}) transition matrix (columns must sum to one).
 //'   \item eps: An optional (\code{T+burnin x q}) matrix with standard normal errors to be used. Errors will be generated if not provided.
@@ -2407,7 +2407,7 @@ double logLike_VARXmdl(arma::vec theta, List mdl){
 // ==============================================================================
 //' @title Hidden Markov model log-likelihood function 
 //' 
-//' @description This function computes the log-likelihood for a markov-switching autoregressive model.
+//' @description This function computes the log-likelihood for a Hidden Markov model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -2518,7 +2518,7 @@ double logLike_HMmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Hidden Markov model log-likelihood function  (minimization version)
 //' 
-//' @description This function computes the (negative) log-likelihood for a markov-switching autoregressive model.
+//' @description This function computes the (negative) log-likelihood for a Hidden Markov model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -3073,7 +3073,7 @@ double logLike_MSVARXmdl_min(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Hidden Markov model log-likelihood function 
 //' 
-//' @description This function computes the log-likelihood for a Hidden Markov model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+//' @description This function computes the log-likelihood for a Hidden Markov model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Hidden Markov model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -3226,7 +3226,7 @@ List ExpectationM_HMmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Markov-switching autoregressive log-likelihood function 
 //' 
-//' @description This function computes the log-likelihood for a markov-switching autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+//' @description This function computes the log-likelihood for a Markov-switching autoregressive model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -3364,7 +3364,7 @@ List ExpectationM_MSARmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Markov-switching ARX log-likelihood function 
 //' 
-//' @description This function computes the log-likelihood for a markov-switching autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
+//' @description This function computes the log-likelihood for a Markov-switching ARX model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -3508,7 +3508,7 @@ List ExpectationM_MSARXmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Markov-switching vector autoregressive log-likelihood function
 //' 
-//' @description This function computes the log-likelihood for a markov-switching vector autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+//' @description This function computes the log-likelihood for a Markov-switching vector autoregressive model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching vector autoregressive model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -3662,7 +3662,7 @@ List ExpectationM_MSVARmdl(arma::vec theta, List mdl, int k){
 // ==============================================================================
 //' @title Markov-switching VARX log-likelihood function
 //' 
-//' @description This function computes the log-likelihood for a markov-switching VARX model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching autoregressive model.
+//' @description This function computes the log-likelihood for a Markov-switching VARX model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching VARX model.
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
@@ -4652,7 +4652,7 @@ List EMaximization_MSARmdl(arma::vec theta, List mdl, List MSloglik_output, int 
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
-//' @param MSloglik_output List with output from \code{\link{ExpectationM_MSARmdl}}.
+//' @param MSloglik_output List with output from \code{\link{ExpectationM_MSARXmdl}}.
 //' @param k Integer determining the number of regimes.
 //' 
 //' @return List with new maximized parameters.
@@ -5199,7 +5199,7 @@ List EMaximization_MSVARmdl(arma::vec theta, List mdl, List MSloglik_output, int
 //' 
 //' @param theta Vector of model parameters.
 //' @param mdl List with model attributes.
-//' @param MSloglik_output List with output from \code{\link{ExpectationM_MSVARmdl}}.
+//' @param MSloglik_output List with output from \code{\link{ExpectationM_MSVARXmdl}}.
 //' @param k Integer determining the number of regimes.
 //'  
 //' @return List with new maximized parameters.

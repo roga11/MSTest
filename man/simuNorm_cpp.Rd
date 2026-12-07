@@ -18,7 +18,7 @@ simuNorm_cpp(mdl_h0, burnin = 0L, exog = FALSE)
   \item betaZ: A (\code{qz x q}) matrix  true coefficients on exogenous regressors (Optional) and where qz is the number of exogenous variables.
 }}
 
-\item{burnin}{Number of simulated observations to remove from beginning. Default is \code{100}.}
+\item{burnin}{Number of simulated observations to remove from beginning. Default is \code{0}.}
 
 \item{exog}{bool determining if there are exogenous variables (\code{true}) or not (\code{false}). Default is \code{false}.}
 }

@@ -15,25 +15,25 @@ VARmdl(Y, p, control = list())
 \itemize{
  \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
  \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
-  \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+  \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 }}
 }
 \value{
 List of class \code{VARmdl} (\code{S3} object) with model attributes including:
 \itemize{
   \item y: a \code{(T-p x q)} matrix of observations.
-  \item X: a \code{(T-p x p*q + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+  \item X: a \code{(T-p x (1 + p*q))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}) and the lagged observations.
   \item x: a \code{(T-p x p*q)} matrix of lagged observations.
   \item fitted: a \code{(T-p x q)} matrix of fitted values.
   \item resid: a \code{(T-p x q)} matrix of residuals.
   \item mu: a \code{(1 x q)} vector of estimated means of each process.
-  \item beta: a \code{((1 + p) x q)} matrix of estimated coefficients. .
+  \item beta: a \code{((1 + p*q) x q)} matrix of estimated coefficients.
   \item intercept: estimate of intercepts.
   \item phi: a \code{(q x p*q)} matrix of estimated autoregressive coefficients.
   \item Fmat: Companion matrix containing autoregressive coefficients.
   \item stdev: a \code{(q x 1)} vector of estimated standard deviation of each process.
   \item sigma: a \code{(q x q)} estimated covariance matrix.
-  \item theta: vector containing: \code{mu}, \code{vech(sigma)}, and \code{vec(t(phi))}.
+  \item theta: vector containing: \code{mu}, \code{vec(t(phi))}, and \code{vech(sigma)}.
   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
@@ -51,13 +51,13 @@ List of class \code{VARmdl} (\code{S3} object) with model attributes including:
   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-  \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+  \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 }
 }
 \description{
-This function estimates a vector autoregresive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes.
+This function estimates a vector autoregressive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes.
 }
 \examples{
 # ----- Bivariate VAR(1) process ----- #

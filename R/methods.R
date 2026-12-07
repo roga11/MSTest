@@ -324,7 +324,7 @@ nobs.Nmdl <- function(object, ...){
 #' 
 #' @inheritParams stats::nobs
 #'
-#' @return Number of time series observations. 
+#' @return Number of observations used in the estimation (\code{T - p} for a model with \code{p} lags).
 #' 
 #' @keywords internal
 #' 
@@ -341,7 +341,7 @@ nobs.ARmdl <- function(object, ...){
 #' 
 #' @inheritParams stats::nobs
 #'
-#' @return Number of time series observations. 
+#' @return Number of observations used in the estimation (\code{T - p} for a model with \code{p} lags).
 #' 
 #' @keywords internal
 #' 
@@ -376,7 +376,7 @@ nobs.HMmdl <- function(object, ...){
 #' 
 #' @inheritParams stats::nobs
 #'
-#' @return Number of time series observations. 
+#' @return Number of observations used in the estimation (\code{T - p} for a model with \code{p} lags).
 #' 
 #' @keywords internal
 #' 
@@ -393,7 +393,7 @@ nobs.MSARmdl <- function(object, ...){
 #' 
 #' @inheritParams stats::nobs
 #'
-#' @return Number of time series observations. 
+#' @return Number of observations used in the estimation (\code{T - p} for a model with \code{p} lags).
 #' 
 #' @keywords internal
 #' 
@@ -1830,7 +1830,7 @@ summary.aURdiffMMCTest <- function(object, digits = getOption("digits"), ...){
 #' @param h max number of prediction periods
 #' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
-#' @return a \code{(h x q)} matrix with predicted value values.
+#' @return a \code{(h x q)} matrix with predicted values.
 #' 
 #' @keywords internal
 #' 
@@ -1849,7 +1849,7 @@ predict.Nmdl <- function(object, ..., h = 10){
 #' @param h max number of prediction periods
 #' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
-#' @return a \code{(h x q)} matrix with predicted value values.
+#' @return a \code{(h x q)} matrix with predicted values.
 #' 
 #' @keywords internal
 #' 
@@ -1880,7 +1880,7 @@ predict.ARmdl <- function(object, ..., h = 10){
 #' @param h max number of prediction periods
 #' @details Forecasts are made from the last observation of the sample. For a model with exogenous regressors, the regressors are held at their means over the observations used in the estimation.
 #'
-#' @return a \code{(h x q)} matrix with predicted value values.
+#' @return a \code{(h x q)} matrix with predicted values.
 #' 
 #' @keywords internal
 #' 
@@ -2030,7 +2030,7 @@ predict.MSVARmdl <- function(object, ..., h = 10){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuNorm} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2052,7 +2052,7 @@ plot.simuNorm <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuAR} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2068,7 +2068,7 @@ plot.simuAR <- function(x, ...){
 #'
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuARX} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2085,7 +2085,7 @@ plot.simuARX <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuVAR} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2101,7 +2101,7 @@ plot.simuVAR <- function(x, ...){
 #'
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuVARX} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2118,7 +2118,7 @@ plot.simuVARX <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuHMM} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2146,7 +2146,7 @@ plot.simuHMM <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuMSAR} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2167,7 +2167,7 @@ plot.simuMSAR <- function(x, ...){
 #'
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuMSARX} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2187,7 +2187,7 @@ plot.simuMSARX <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuMSVAR} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2207,7 +2207,7 @@ plot.simuMSVAR <- function(x, ...){
 #'
 #' @inheritParams base::plot
 #'
-#' @return The \code{simuMSVARX} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2229,7 +2229,7 @@ plot.simuMSVARX <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{Nmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2256,7 +2256,7 @@ plot.Nmdl <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{ARmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2277,7 +2277,7 @@ plot.ARmdl <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{VARmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2300,7 +2300,7 @@ plot.VARmdl <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{HMmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2328,7 +2328,7 @@ plot.HMmdl <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{MSARmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 
@@ -2351,7 +2351,7 @@ plot.MSARmdl <- function(x, ...){
 #' 
 #' @inheritParams base::plot
 #'
-#' @return The \code{MSVARmdl} object is returned invisibly.
+#' @return \code{NULL}, invisibly. The function is called for the plot it draws.
 #' 
 #' @keywords internal
 #' 

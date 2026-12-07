@@ -43,7 +43,7 @@
   }
 }
 \value{
-The \code{simuMSARX} object is returned invisibly.
+\code{NULL}, invisibly. The function is called for the plot it draws.
 }
 \description{
 This is a method for the function \code{plot()} for objects of the class \code{simuMSARX}.

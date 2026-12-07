@@ -17,6 +17,6 @@ ExpectationM_MSARXmdl(theta, mdl, k)
 List which includes log-likelihood and smoothed probabilities of each regime.
 }
 \description{
-This function computes the log-likelihood for a markov-switching autoregressive model and uses the Hamilton smoother to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
+This function computes the log-likelihood for a Markov-switching ARX model and uses the smoother of Kim (1994) (Hamilton, 1994, eq. 22.4.14) to obtain smoothed probabilities of each state. This is also the expectation step in the Expectation Maximization algorithm for a Markov-switching ARX model.
 }
 \keyword{internal}

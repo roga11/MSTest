@@ -25,6 +25,8 @@ LR_samp_dist(
 
 \item{burnin}{integer specifying the number of observations to drop from beginning of simulation.}
 
+\item{Z}{Matrix of exogenous regressors, or \code{NULL}.}
+
 \item{mdl_h0_control}{List with controls/options used to estimate restricted model.}
 
 \item{mdl_h1_control}{List with controls/options used to estimate unrestricted model.}

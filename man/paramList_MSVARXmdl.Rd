@@ -22,7 +22,7 @@ paramList_MSVARXmdl(theta, q, p, k, qz, msmu, msvar)
 \item{msvar}{Boolean indicating if the variance switches with regime.}
 }
 \value{
-List with the mean, variance, transition matrix, limiting probabilities, and a vector of state indicators.
+List with the means (\code{mu}), autoregressive coefficients (\code{phi}), regressor coefficients (\code{betaZ}), covariance matrices (\code{sigma}), transition matrix (\code{P}), limiting probabilities (\code{pinf}), means and covariance matrices of each extended state (\code{muAR}, \code{sigAR}), regime indicator of each extended state (\code{state_ind}), and transition matrix and limiting probabilities of the extended state (\code{P_AR}, \code{pinf_AR}).
 }
 \description{
 This function takes the parameter vector of interest and converts it to a list with specific parameter vectors needed for multivariate Markov-switching functions.

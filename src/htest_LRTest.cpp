@@ -14,6 +14,7 @@ using namespace Rcpp;
 //' @param q integer specifying the number of series.
 //' @param k integer specifying the number of regimes.
 //' @param burnin integer specifying the number of observations to drop from beginning of simulation.
+//' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 //' 
 //' @return List with simulated process properties. 
 //' 
@@ -75,6 +76,7 @@ List simuMdl(List mdl_h0, int p, int q, int k, int burnin, bool exog){
 //' @param p integer specifying the number of autoregressive lags.
 //' @param q integer specifying the number of series.
 //' @param k0 integer specifying the number of regimes.
+//' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 //' 
 //' @return List with model properties
 //' 
@@ -206,6 +208,7 @@ List mdledit(List mdl_h0, arma::vec theta_h0, int p, int q, int k0, bool exog){
 //' @param p integer specifying the number of autoregressive lags.
 //' @param q integer specifying the number of series.
 //' @param k0 integer specifying the number of regimes under the null hypothesis.
+//' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 //' 
 //' @return LRT statistic
 //' 
@@ -277,6 +280,7 @@ double compu_tstat(arma::vec theta_h0, List mdl_h0, double LT_h1, int p, int q, 
 //' @param k1 integer specifying the number of regimes under the alternative hypothesis.
 //' @param N integer specifying the number of replications.
 //' @param burnin integer specifying the number of observations to drop from beginning of simulation.
+//' @param Z Matrix of exogenous regressors, or \code{NULL}.
 //' @param mdl_h0_control List with controls/options used to estimate restricted model.
 //' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 //' @param predrawn_eps Optional list of pre-drawn standard normal matrices for fixed-error simulation.
@@ -486,7 +490,7 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
 
 //' @title Monte Carlo Likelihood Ratio Test P-value Function
 //'
-//' @description This function computes the Maximum Monte Carlo P-value.
+//' @description This function computes the Monte Carlo p-value at one candidate value \code{theta_h0} of the parameters of the null model; the maximization over candidates is done by the optimizer that calls it (see \code{\link{MMCLRTest}}).
 //' When pre-drawn innovations are provided, the same fixed draws are used
 //' for every theta evaluation (Dufour 2006, Proposition 4.2).
 //'
@@ -498,14 +502,16 @@ arma::vec LR_samp_dist(List mdl_h0, int k1, int N, int burnin,
 //' @param burnin integer specifying the number of observations to drop from beginning of simulation.
 //' @param workers Integer determining the number of workers to use for parallel computing.
 //' @param lambda Double determining penalty on nonlinear constraint.
-//' @param stationary_constraint Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).
+//' @param stationary_constraint Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.
 //' @param thtol double determining the convergence criterion used during estimation.
+//' @param Z Matrix of exogenous regressors, or \code{NULL}.
+//' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 //' @param mdl_h0_control List with controls/options used to estimate restricted model.
 //' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 //' @param predrawn_eps Optional list of pre-drawn standard normal matrices (fixed across theta evaluations).
 //' @param predrawn_state_rand Optional matrix of pre-drawn U[0,1] for state transitions.
 //'
-//' @return MMC p-value
+//' @return Monte Carlo p-value at \code{theta_h0}, or a negative penalty for a candidate that is rejected or cannot be simulated.
 //'
 //' @keywords internal
 //'
@@ -616,7 +622,7 @@ double MMCLRpval_fun(arma::vec theta_h0, List mdl_h0, int k1, double LRT_0,
 
 //' @title Monte Carlo Likelihood Ratio Test P-value Function
 //'
-//' @description This function computes the (negative) Maximum Monte Carlo P-value.
+//' @description This function returns minus the value of \code{\link{MMCLRpval_fun}} at \code{theta}, for optimizers that minimize.
 //'
 //' @param theta vector of parameter values being considered.
 //' @param mdl_h0 List with restricted model properties.
@@ -626,14 +632,16 @@ double MMCLRpval_fun(arma::vec theta_h0, List mdl_h0, int k1, double LRT_0,
 //' @param burnin integer specifying the number of observations to drop from beginning of simulation.
 //' @param workers Integer determining the number of workers to use for parallel computing.
 //' @param lambda Double determining penalty on nonlinear constraint.
-//' @param stationary_constraint Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}).
+//' @param stationary_constraint Boolean. If \code{TRUE}, a candidate whose autoregressive part is not stationary is not simulated and receives the penalty \code{-lambda}.
 //' @param thtol double determining the convergence criterion used during estimation.
+//' @param Z Matrix of exogenous regressors, or \code{NULL}.
+//' @param exog Boolean, \code{TRUE} when the model has exogenous regressors.
 //' @param mdl_h0_control List with controls/options used to estimate restricted model.
 //' @param mdl_h1_control List with controls/options used to estimate unrestricted model.
 //' @param predrawn_eps Optional list of pre-drawn standard normal matrices (fixed across theta evaluations).
 //' @param predrawn_state_rand Optional matrix of pre-drawn U[0,1] for state transitions.
 //'
-//' @return negative MMC p-value
+//' @return Minus the value of \code{MMCLRpval_fun} at \code{theta}.
 //'
 //' @keywords internal
 //'

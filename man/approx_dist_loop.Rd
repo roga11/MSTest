@@ -7,13 +7,13 @@
 approx_dist_loop(SN2)
 }
 \arguments{
-\item{SN2}{A (\code{T x 4}) matrix of  test-statistics.}
+\item{SN2}{A (\code{N2 x 4}) matrix of simulated test statistics, one row per simulated sample.}
 }
 \value{
-The test statistics from simulated data. Used for NLS to get \code{params} needed to combine p-values.
+A matrix of the size of \code{SN2}: entry (i, m) is the share of the values in column m that are smaller than \code{SN2[i, m]}. Used for NLS to get \code{params} needed to combine p-values.
 }
 \description{
-This function performs the loop in required in \code{\link{approxDistDL}}.
+This function performs the loop required in \code{\link{approxDistDL}}.
 }
 \references{
 Dufour, J. M., & Luger, R. 2017. "Identification-robust moment-based 

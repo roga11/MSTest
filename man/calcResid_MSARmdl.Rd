@@ -9,7 +9,7 @@ calcResid_MSARmdl(mdl, mu, k)
 \arguments{
 \item{mdl}{List containing relevant parameters.}
 
-\item{mu}{Vector with mean in each regime.}
+\item{mu}{A (\code{M x (ar+1)}) matrix: row \code{n} holds the means of the regimes at lags 0 to \code{ar} in extended state \code{n}.}
 
 \item{k}{number of regimes. Must be greater than or equal to \code{2}.}
 }

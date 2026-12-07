@@ -7,7 +7,7 @@
 MCpval(test_stat, null_vec, type = "geq")
 }
 \arguments{
-\item{test_stat}{Test statistic under the alternative (e.g. \code{S_0}).}
+\item{test_stat}{Test statistic computed from the observed sample.}
 
 \item{null_vec}{A (\code{N x 1}) vector with test statistic under the null hypothesis.}
 

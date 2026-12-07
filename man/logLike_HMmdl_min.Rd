@@ -17,6 +17,6 @@ logLike_HMmdl_min(theta, mdl, k)
 Negative log-likelihood value.
 }
 \description{
-This function computes the (negative) log-likelihood for a markov-switching autoregressive model.
+This function computes the (negative) log-likelihood for a Hidden Markov model.
 }
 \keyword{internal}

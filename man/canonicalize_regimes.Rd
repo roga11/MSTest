@@ -32,7 +32,7 @@ Relabels the regimes of a fitted Markov-switching model in
   the least persistent (transient) regime and the last state is the most
   persistent. Estimation is invariant to regime relabeling, so a fitted
   model's labels are otherwise arbitrary; this makes them deterministic.
-  Never called automatically by any estimation or testing function.
+  The estimation functions do not call it. Among the testing functions, only the boundary procedures call it on the null fit (\code{\link{MMCLRTest}} with \code{box_boundary}, and \code{\link{aBfixLMCTest}}).
 }
 \references{
 Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.

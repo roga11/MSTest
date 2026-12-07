@@ -7,14 +7,14 @@
 ts_lagged(Y, p)
 }
 \arguments{
-\item{Y}{Vector with time series observations.}
+\item{Y}{Matrix with time series observations, one column per series.}
 
 \item{p}{integer for the number of lags to use in estimation. Must be greater than or equal to \code{1}.}
 }
 \value{
-List with vector \code{y} (vector of lagged \code{Y}) and matrix \code{X} of lagged observations.
+List with matrix \code{y} (\code{Y} without its first \code{p} rows) and matrix \code{X} of lagged observations.
 }
 \description{
-This function takes a (\code{T x 1}) vector \code{Y} and returns the (\code{T-p x 1}) vector \code{y} and the (\code{T-p x p}) matrix of lagged observations.
+This function takes a (\code{T x N}) matrix \code{Y} and returns the (\code{T-p x N}) matrix \code{y} and the (\code{T-p x pN}) matrix of lagged observations.
 }
 \keyword{internal}

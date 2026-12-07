@@ -20,7 +20,7 @@ argrid_MSVARmdl(mu, sigma, k, ar, msmu, msvar)
 \item{msvar}{Boolean indicator. If \code{TRUE} variance is subject to change. If \code{FALSE} variance is constant across regimes.}
 }
 \value{
-List with M regime specific (\code{q x k}) matrices of means, List with \code{M} regime specific covariance matrices, and vector indicating the corresponded \code{1,..., k} regime.
+List with \code{M} regime specific (\code{q x (ar+1)}) matrices of means (column \code{j} holds the means of the regimes at lag \code{j-1}), List with \code{M} regime specific covariance matrices, and vector indicating the corresponded \code{1,..., k} regime.
 }
 \description{
 Creates grid of means and covariance matrices consistent with a Markov-switching vector autoregressive model.

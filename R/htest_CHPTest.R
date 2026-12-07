@@ -1,6 +1,6 @@
 #' @title Carrasco, Hu, and Ploberger (2014) parameter stability test
 #'
-#' @description This function performs the CHP (2014) parameter stability test as outline in Carrasco, M., Hu, L. and Ploberger, W. (2014).
+#' @description This function performs the CHP (2014) parameter stability test as outlined in Carrasco, M., Hu, L. and Ploberger, W. (2014).
 #' Original source code can be found \href{https://www.econometricsociety.org/content/supplement-optimal-test-markov-switching-parametershere}{here}.
 #'
 #' @param Y A (\code{T x 1}) matrix of observations.  
@@ -8,7 +8,7 @@
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Bootstrap iterations. Default is set to \code{3000} as in paper.
-#'   \item rho_b: Number determining bounds for distribution of \code{rh0} (i.e. \code{rho} ~ \code{[-rho_b,rho_b]}). It must be a single number strictly between 0 and 1.
+#'   \item rho_b: Number determining bounds for distribution of \code{rho} (i.e. \code{rho} ~ \code{[-rho_b,rho_b]}). It must be a single number strictly between 0 and 1.
 #'   \item msvar: Boolean indicator. If \code{TRUE}, there is a switch in variance. If \code{FALSE} only switch in mean is considered.
 #'   \item getSE: Boolean indicator. If \code{TRUE}, standard errors for restricted model are estimated. If \code{FALSE} no standard errors are estimated. Default is \code{TRUE}.
 #' }

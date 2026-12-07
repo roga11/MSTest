@@ -40,7 +40,7 @@ approxDistDL <- function(Tsize, simdist_N){
 #' Markov switching autoregressive models proposed in Dufour & Luger (2017).
 #' 
 #' @param Y Series to be tested
-#' @param p Number of autoregressive lags.
+#' @param p Number of autoregressive lags. Must be greater than or equal to 1.
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
@@ -50,7 +50,7 @@ approxDistDL <- function(Tsize, simdist_N){
 #' 
 #' @return List of class \code{DLMCTest} (\code{S3} object) with attributes including: 
 #' \itemize{
-#'   \item mdl_h0: List with restricted model attributes. This will be of class \code{ARmdl} if \code{p>0} or \code{Nmdl} otherwise (\code{S3} objects). See \code{\link{ARmdl}} or \code{\link{Nmdl}}.    
+#'   \item mdl_h0: List with restricted model attributes, of class \code{ARmdl} (\code{S3} object). See \code{\link{ARmdl}}.
 #'   \item theta: Value of nuisance parameters. Specifically, these are the consistent estimates of nuisance parameters as discussed in Dufour & Luger (2017) LMC procedure.
 #'   \item S0: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017).
 #'   \item F0_min: Test statistic value for min version of Local Monte Carlo moment-based test.
@@ -208,7 +208,7 @@ DLMMC_bounds <- function(mdl_h0, con){
 #' Markov switching autoregressive models proposed in Dufour & Luger (2017).
 #' 
 #' @param Y Series to be tested
-#' @param p Number of autoregressive lags.
+#' @param p Number of autoregressive lags. Must be greater than or equal to 1.
 #' @param control List with test procedure options including: 
 #' \itemize{
 #'   \item N: Integer determining the number of Monte Carlo simulations. Default is set to \code{99} as in paper.
@@ -220,28 +220,28 @@ DLMMC_bounds <- function(mdl_h0, con){
 #'   \item stationary_ind: Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 #'   \item phi_low: Lower bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
 #'   \item phi_upp: Upper bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
-#'   \item optim_type: String determining type of numerical optimization algorithm to use. Available options are: \code{\link[pso]{pso}}, \code{\link[GenSA]{GenSA}}, \code{\link[GA]{GA}}. Default is \code{\link[pso]{pso}}.
+#'   \item optim_type: String determining type of numerical optimization algorithm to use. Available options are: \code{\link[pso]{pso}}, \code{\link[GenSA]{GenSA}}, \code{\link[GA]{GA}}. Default is \code{"GenSA"}.
 #'   \item silence: Boolean indicator determining if optimization updates should be silenced if \code{TRUE} or not if \code{FALSE}. Default is \code{FALSE}.
-#'   \item threshold_stop: Numeric value determining the maximum possible p-value attainable. Default is \code{1}.
-#'   \item maxit: Int determining the maximum number of function evaluations. Default is \code{1000}.
+#'   \item threshold_stop: Numeric value at which the search for the maximum p-value stops: the search ends once a candidate reaches it. Default is \code{1}.
+#'   \item maxit: Int determining the search budget: the maximum number of function evaluations for \code{pso} and \code{GenSA}, and the number of generations for \code{GA}. Default is \code{1000}.
 #'   \item optim_control: List containing other optimization options specific to the numerical optimization algorithm used. For other options see documentation of numerical algorithm chosen.
 #' }
 #' 
-#' @return List of class \code{DLMCTest} (\code{S3} object) with attributes including: 
+#' @return List of class \code{DLMMCTest} (\code{S3} object) with attributes including: 
 #' \itemize{
-#'   \item mdl_h0: List with restricted model attributes. This will be of class \code{ARmdl} if \code{p>0} or \code{Nmdl} otherwise (\code{S3} objects). See \code{\link{ARmdl}} or \code{\link{Nmdl}}.    
+#'   \item mdl_h0: List with restricted model attributes, of class \code{ARmdl} (\code{S3} object). See \code{\link{ARmdl}}.
 #'   \item theta_max_min: Value of nuisance parameters when min version of p-value is maximized as discussed in Dufour & Luger (2017) MMC procedure.
 #'   \item theta_max_prod: Value of nuisance parameters when prod version of p-value is maximized as discussed in Dufour & Luger (2017) MMC procedure.
 #'   \item theta_low: Lower bound on nuisance parameter values used when searching for maximum p-value.
 #'   \item theta_upp: Upper bound on nuisance parameter values used when searching for maximum p-value.
-#'   \item S0_min: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017) when \code{theta_min} is used.
-#'   \item S0_prod: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017) when \code{theta_prod} is used.
+#'   \item S0_min: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017) when \code{theta_max_min} is used.
+#'   \item S0_prod: A (\code{1 x 4})) matrix containing the four moment-based test statistics defined in (\code{11}) - (\code{14}) in Dufour & Luger (2017) when \code{theta_max_prod} is used.
 #'   \item F0_min: Test statistic value for min version of Maximized Monte Carlo moment-based test.
 #'   \item F0_prod: Test statistic value for prod version of Maximized Monte Carlo moment-based test.
 #'   \item FN_min: A (\code{N x 1}) vector with simulated test statistics for min version of Maximized Monte Carlo moment-based test under null hypothesis.
 #'   \item FN_prod: A (\code{N x 1}) vector with simulated test statistics for prod version of Maximized Monte Carlo moment-based test under null hypothesis.
 #'   \item pval_min: Maximum p-value for min version of Maximized Monte Carlo moment-based test.
-#'   \item pval_prod: Maximum p-value for prod version of Local Monte Carlo moment-based test.
+#'   \item pval_prod: Maximum p-value for prod version of Maximized Monte Carlo moment-based test.
 #'   \item FN_min_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo critical values for min version of Local Monte Carlo moment-based test.
 #'   \item FN_prod_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo critical values for prod version of Local Monte Carlo moment-based test.
 #'   \item control: List with test procedure options used.

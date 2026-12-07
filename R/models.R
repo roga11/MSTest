@@ -29,7 +29,7 @@ simuNorm <- function(mdl_h0, burnin = 0){
 
 #' @title Simulate autoregressive process
 #' 
-#' @description This function simulates an autoregresive process.
+#' @description This function simulates an autoregressive process.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -54,7 +54,7 @@ simuAR <- function(mdl_h0, burnin = 100){
 
 #' @title Simulate autoregressive X process
 #' 
-#' @description This function simulates an autoregresive X process.
+#' @description This function simulates an autoregressive X process.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -82,7 +82,7 @@ simuARX <- function(mdl_h0, burnin = 100){
 
 #' @title Simulate VAR process
 #' 
-#' @description This function simulates a vector autoregresive process.
+#' @description This function simulates a vector autoregressive process.
 #' 
 #' @param mdl_h0 List containing the following DGP parameters
 #' \itemize{
@@ -148,8 +148,8 @@ simuVARX <- function(mdl_h0, burnin = 100){
 #' \itemize{
 #'   \item n: Length of series.
 #'   \item k: Number of regimes.
-#'   \item mu: A (\code{k x q}) vector of means.
-#'   \item sigma: A (\code{q x q}) covariance matrix.
+#'   \item mu: A (\code{k x q}) matrix of means.
+#'   \item sigma: List with \code{k} (\code{q x q}) covariance matrices, one per regime.
 #'   \item q: Number of series.
 #'   \item P: A (\code{k x k}) transition matrix (columns must sum to one).
 #'   \item eps: An optional (\code{T+burnin x q}) matrix with standard normal errors to be used. Errors will be generated if not provided.
@@ -203,7 +203,7 @@ simuMSAR <- function(mdl_h0, burnin = 100){
 
 #' @title Simulate Markov-switching ARX process
 #' 
-#' @description This function simulates a Markov-switching autoregressive process.
+#' @description This function simulates a Markov-switching autoregressive process with exogenous regressors.
 #'
 #' @details The regime of the first simulated date is drawn from the stationary distribution of the transition
 #'   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
@@ -307,7 +307,7 @@ simuMSVARX <- function(mdl_h0, burnin = 100){
 #' @description This function estimates a univariate or multivariate normally distributed model. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a HMM with \code{k} regimes. 
 #' 
 #' @param Y a \code{(T x q)} matrix of observations. 
-#' @param Z an otpional  \code{(T x qz)} matrix of exogenous regressors. Default is NULL.
+#' @param Z an optional \code{(T x qz)} matrix of exogenous regressors. Default is NULL.
 #' @param control List with model options including:
 #' \itemize{
 #'   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
@@ -321,12 +321,12 @@ simuMSVARX <- function(mdl_h0, burnin = 100){
 #'   \item resid: a \code{(T x q)} matrix of residuals.
 #'   \item mu: a \code{(1 x q)} vector of estimated means of each process.
 #'   \item intercept: a \code{(1 x q)} vector of estimated intercept of each process. If Z is NULL, it is the same as mu. 
-#'   \item beta: a \code{((1 + p + qz) x q)} matrix of estimated coefficients. 
+#'   \item beta: a \code{((1 + qz) x q)} matrix of estimated coefficients. 
 #'   \item betaZ: a \code{(qz x q)} matrix of estimated exogenous regressor coefficients (If Z is provided). 
 #'   \item stdev: a \code{(q x 1)} vector of estimated standard deviation of each process.
 #'   \item sigma: a \code{(q x q)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu}, \code{betaZ} (if matrix Z is provided), and \code{vech(sigma)}.
-#'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
+#'   \item theta: vector containing: the constants (one per series; they are \code{mu} when Z is NULL and \code{intercept} when Z is provided), \code{betaZ} (if matrix Z is provided; regressor by regressor, one entry per series), and \code{vech(sigma)}.
+#'   \item theta_mu_ind: vector indicating location of the constants (the means when Z is NULL) with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
 #'   \item n: number of observations (same as \code{T}).
@@ -339,7 +339,7 @@ simuMSVARX <- function(mdl_h0, burnin = 100){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
@@ -467,7 +467,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 
 #' @title Autoregressive Model
 #' 
-#' @description This function estimates an autoregresive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching autoregressive model with \code{k} regimes. 
+#' @description This function estimates an autoregressive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching autoregressive model with \code{k} regimes. 
 #' 
 #' @param Y A \code{(T x 1)} matrix of observations.  
 #' @param p Integer determining the number of autoregressive lags.
@@ -476,13 +476,13 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #'   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the ordinary least-squares fit, including a nonstationary one. At \code{p = 1} the constrained fit is exact -- the clip of the unconstrained coefficient, with the remaining coefficients re-solved exactly at the constrained value; for \code{p >= 2} the autoregressive block is moved by a root-scaling projection of the offending companion eigenvalues (a projection, not the constrained least-squares optimizer). Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests
-#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{ARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
 #'   \item y: a \code{(T-p x 1)} matrix of observations.
-#'   \item X: a \code{(T-p x p + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+#'   \item X: a \code{(T-p x (1 + p))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}) and the lagged observations.
 #'   \item x: a \code{(T-p x p)} matrix of lagged observations.
 #'   \item fitted: a \code{(T-p x 1)} matrix of fitted values.
 #'   \item resid: a \code{(T-p x 1)} matrix of residuals.
@@ -492,7 +492,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item stdev: estimated standard deviation of the process.
 #'   \item sigma: estimated variance of the process.
-#'   \item theta: vector containing: \code{mu}, \code{sigma}, and \code{phi}.
+#'   \item theta: vector containing: \code{mu}, \code{phi}, and \code{sigma}.
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variance with \code{1} and \code{0} otherwise. This is the same as \code{theta_sig_ind} in \code{ARmdl}.
@@ -509,7 +509,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
@@ -643,13 +643,13 @@ ARmdl <- function(Y, p, control = list()){
 #'   \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'   \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the ordinary least-squares fit, including a nonstationary one. At \code{p = 1} the constrained fit is exact -- the clip of the unconstrained coefficient, with the remaining coefficients re-solved exactly at the constrained value; for \code{p >= 2} the autoregressive block is moved by a root-scaling projection of the offending companion eigenvalues (a projection, not the constrained least-squares optimizer). Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests
-#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'     themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA} (the constraint couples the whole block). Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{ARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
 #'   \item y: a \code{(T-p x 1)} matrix of observations.
-#'   \item X: a \code{(T-p x p + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+#'   \item X: a \code{(T-p x (1 + p + qz))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}), the lagged observations and the regressors.
 #'   \item x: a \code{(T-p x p)} matrix of lagged observations.
 #'   \item fitted: a \code{(T-p x 1)} matrix of fitted values.
 #'   \item resid: a \code{(T-p x 1)} matrix of residuals.
@@ -660,7 +660,7 @@ ARmdl <- function(Y, p, control = list()){
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item stdev: estimated standard deviation of the process.
 #'   \item sigma: estimated variance of the process.
-#'   \item theta: vector containing: \code{mu}, \code{sigma}, and \code{phi}.
+#'   \item theta: vector containing: \code{mu}, \code{phi}, \code{betaZ}, and \code{sigma}.
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variance with \code{1} and \code{0} otherwise. This is the same as \code{theta_sig_ind} in \code{ARmdl}.
@@ -677,7 +677,7 @@ ARmdl <- function(Y, p, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
@@ -809,7 +809,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
 
 #' @title Vector autoregressive model
 #' 
-#' @description This function estimates a vector autoregresive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes. 
+#' @description This function estimates a vector autoregressive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes. 
 #' 
 #' @param Y a \code{(T x q)} matrix of observations.
 #' @param p integer determining the number of autoregressive lags.
@@ -817,24 +817,24 @@ ARXmdl <- function(Y, p, Z, control = list()){
 #' \itemize{
 #'  \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'  \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
-#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{VARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
 #'   \item y: a \code{(T-p x q)} matrix of observations.
-#'   \item X: a \code{(T-p x p*q + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+#'   \item X: a \code{(T-p x (1 + p*q))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}) and the lagged observations.
 #'   \item x: a \code{(T-p x p*q)} matrix of lagged observations.
 #'   \item fitted: a \code{(T-p x q)} matrix of fitted values.
 #'   \item resid: a \code{(T-p x q)} matrix of residuals.
 #'   \item mu: a \code{(1 x q)} vector of estimated means of each process.
-#'   \item beta: a \code{((1 + p) x q)} matrix of estimated coefficients. .
+#'   \item beta: a \code{((1 + p*q) x q)} matrix of estimated coefficients.
 #'   \item intercept: estimate of intercepts.
 #'   \item phi: a \code{(q x p*q)} matrix of estimated autoregressive coefficients.
 #'   \item Fmat: Companion matrix containing autoregressive coefficients.
 #'   \item stdev: a \code{(q x 1)} vector of estimated standard deviation of each process.
 #'   \item sigma: a \code{(q x q)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu}, \code{vech(sigma)}, and \code{vec(t(phi))}.
+#'   \item theta: vector containing: \code{mu}, \code{vec(t(phi))}, and \code{vech(sigma)}.
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
@@ -852,7 +852,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
@@ -960,7 +960,7 @@ VARmdl <- function(Y, p, control = list()){
 
 #' @title Vector X autoregressive model
 #' 
-#' @description This function estimates a vector autoregresive model with \code{p} lags. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes. 
+#' @description This function estimates a vector autoregressive model with \code{p} lags and exogenous regressors. This can be used for the null hypothesis of a linear model against an alternative hypothesis of a Markov switching vector autoregressive model with \code{k} regimes. 
 #' 
 #' @param Y a \code{(T x q)} matrix of observations.
 #' @param p integer determining the number of autoregressive lags.
@@ -969,25 +969,25 @@ VARmdl <- function(Y, p, control = list()){
 #' \itemize{
 #'  \item const: Boolean determining whether to estimate model with constant if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
 #'  \item getSE: Boolean determining whether to compute standard errors of parameters if \code{TRUE} or not if \code{FALSE}. Default is \code{TRUE}.
-#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{em_variance_constraint}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
+#'   \item stationarity_constraint: Not implemented for multivariate models; a positive value is a loud error. Markov-switching estimation controls forwarded by the testing functions (\code{use_diff_init}, \code{method}, \code{variance_constraint}, \code{em_variance_constraint}, \code{mle_variance_constraint}, \code{variance_constraint_upp}, \code{variance_constraint_rule}, \code{transition_constraint}, \code{em_transition_constraint}) are accepted and ignored without a warning.
 #' }
 #' 
 #' @return List of class \code{VARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
 #'   \item y: a \code{(T-p x q)} matrix of observations.
-#'   \item X: a \code{(T-p x p*q + const)} matrix of lagged observations with a leading column of \code{1}s if \code{const=TRUE} or not if \code{const=FALSE}.
+#'   \item X: a \code{(T-p x (1 + p*q + qz))} matrix: a leading column of \code{1}s (its coefficient is \code{0} when \code{const=FALSE}), the lagged observations and the regressors.
 #'   \item x: a \code{(T-p x p*q)} matrix of lagged observations.
 #'   \item fitted: a \code{(T-p x q)} matrix of fitted values.
 #'   \item resid: a \code{(T-p x q)} matrix of residuals.
 #'   \item mu: a \code{(1 x q)} vector of estimated means of each process.
-#'   \item beta: a \code{((1 + p + qz) x q)} matrix of estimated coefficients. 
+#'   \item beta: a \code{((1 + p*q + qz) x q)} matrix of estimated coefficients. 
 #'   \item betaZ: a \code{(qz x q)} matrix of estimated exogenous regressor coefficients.
 #'   \item intercept: estimate of intercepts.
 #'   \item phi: a \code{(q x p*q)} matrix of estimated autoregressive coefficients.
 #'   \item Fmat: Companion matrix containing autoregressive coefficients.
 #'   \item stdev: a \code{(q x 1)} vector of estimated standard deviation of each process.
 #'   \item sigma: a \code{(q x q)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu}, \code{vech(sigma)}, and \code{vec(t(phi))}.
+#'   \item theta: vector containing: \code{mu}, \code{vec(t(phi))}, \code{vec(betaZ)}, and \code{vech(sigma)}.
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
@@ -1005,7 +1005,7 @@ VARmdl <- function(Y, p, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #' }
@@ -1202,14 +1202,14 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #' 
 #' @param Y a \code{(T x q)} matrix of observations.
 #' @param k integer determining the number of regimes to use in estimation. Must be greater than or equal to \code{2}. 
-#' @param Z an otpional  \code{(T x qz)} matrix of exogenous regressors. Default is NULL.
+#' @param Z an optional \code{(T x qz)} matrix of exogenous regressors. Default is NULL.
 #' @param control List with model options including:
 #' \itemize{
 #'  \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
 #'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
-#'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
+#'  \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_HMmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
@@ -1220,7 +1220,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
 #'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
 #'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'    \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
 #'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
@@ -1240,7 +1240,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
 #'    \code{\link{LMCLRTest}}).
 #'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
 #'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
 #'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
 #'    or remove one.
@@ -1248,8 +1248,8 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
 #'  \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
-#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton (1994) and of earlier versions of this package); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
-#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
+#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
+#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
@@ -1266,9 +1266,9 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'   \item beta: if \code{q=1}, this is a \code{((1 + qz) x k)} matrix of estimated coefficients. If \code{q>1}, this is a list containing \code{k} separate \code{((1 + qz) x q)} matrix of estimated coefficients for each regime.  
 #'   \item betaZ: a \code{(qz x q)} matrix of estimated exogenous regressor coefficients.
 #'   \item intercept: a \code{(k x q)} matrix of estimated intercept of each process. If Z is Null, this is the same as mu.
-#'   \item stdev: If \code{q=1}, this is a \code{(k x 1)} matrix with estimated standard. If \code{q>1}, this is a List with \code{k} \code{(q x q)} matrices with estimated standard deviation on the diagonal.
-#'   \item sigma: If \code{q=1}, this is a \code{(k x 1)} matrix with variances. If \code{q>1}, this is a List with \code{k} \code{(q x q)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu} and \code{vech(sigma)}.
+#'   \item stdev: If \code{q=1}, this is a \code{(k x 1)} matrix with estimated standard deviations. If \code{q>1}, this is a List with \code{k} \code{(q x q)} matrices with estimated standard deviation on the diagonal.
+#'   \item sigma: If \code{q=1}, this is a List with \code{k} \code{(1 x 1)} matrices with the variances. If \code{q>1}, this is a List with \code{k} \code{(q x q)} estimated covariance matrix.
+#'   \item theta: vector containing: the means (\code{q} entries per regime, regime by regime; one set when \code{msmu=FALSE}), \code{betaZ} (if Z is provided), \code{vech(sigma)} for each regime (one when \code{msvar=FALSE}), and \code{vec(P)} (the transition matrix, column by column).
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
@@ -1278,7 +1278,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'   \item k: number of regimes in estimated model.
 #'   \item P: a \code{(k x k)} transition matrix.
 #'   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
-#'   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+#'   \item St: a \code{(T x k)} matrix with smoothed probabilities of each regime at each time \code{t}.
 #'   \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the mean, the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates.
 #'   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
 #'   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
@@ -1294,7 +1294,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
@@ -1590,7 +1590,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
-#'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
+#'  \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
@@ -1601,7 +1601,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
 #'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
 #'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'    \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
 #'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
@@ -1621,19 +1621,19 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
 #'    \code{\link{LMCLRTest}}).
 #'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
 #'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
 #'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
 #'    or remove one.
-#'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the long-standing unconstrained update, including its margin-0 stationarity guard, decision-for-decision. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
+#'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and gives the unconstrained update, in which an autoregressive update that would make the process nonstationary is rejected and the previous value kept. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
 #'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
 #'    (its constraint tolerance) is projected onto it.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
 #'  \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
-#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton (1994) and of earlier versions of this package); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
-#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
+#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
+#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -1644,30 +1644,30 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #' 
 #' @return List of class \code{MSARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
-#'   \item y: a \code{(T x 1)} matrix of observations.
+#'   \item y: a \code{(T-p x 1)} matrix of observations (the first \code{p} are used as lags only).
 #'   \item X: a \code{(T-p x p + const)} matrix of lagged observations with a leading column of \code{1}s.
 #'   \item x: a \code{(T-p x p)} matrix of lagged observations.
-#'   \item fitted: a \code{(T x 1)} matrix of fitted values.
-#'   \item resid: a \code{(T x 1)} matrix of residuals.
+#'   \item fitted: a \code{(T-p x 1)} matrix of fitted values.
+#'   \item resid: a \code{(T-p x 1)} matrix of residuals.
 #'   \item intercept: a \code{(k x 1)} vector of estimated intercepts of each process.
 #'   \item mu: a \code{(k x 1)} vector of estimated means of each process.
 #'   \item beta: a \code{((1 + p) x k)} matrix of estimated coefficients. 
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item stdev: a \code{(k x 1)} vector of estimated standard deviation of each process.
-#'   \item sigma: a \code{(k x 1)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu} and \code{vech(sigma)}.
+#'   \item sigma: a \code{(k x 1)} matrix with the estimated variance of each regime.
+#'   \item theta: vector containing: the means (one per regime; one when \code{msmu=FALSE}), \code{phi}, the variances (one per regime; one when \code{msvar=FALSE}), and \code{vec(P)} (the transition matrix, column by column).
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise. This is the same as \code{theta_sig_ind} in \code{MSARmdl}.
 #'   \item theta_P_ind: vector indicating location of transition matrix elements with \code{1} and \code{0} otherwise.
 #'   \item stationary: Boolean indicating if process is stationary if \code{TRUE} or non-stationary if \code{FALSE}.
-#'   \item n: number of observations (same as \code{T}).
+#'   \item n: number of observations used in the fit (\code{T-p}).
 #'   \item p: number of autoregressive lags.
 #'   \item q: number of series. This is always \code{1} in \code{MSARmdl}.
 #'   \item k: number of regimes in estimated model.
 #'   \item P: a \code{(k x k)} transition matrix.
 #'   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
-#'   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+#'   \item St: a \code{(T-p x k)} matrix with smoothed probabilities of each regime at each time \code{t}.
 #'   \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates. When the mean switches, the means of all regimes are solved jointly, and with an empty regime that system cannot be solved: the means of every regime, including the regimes in use, can then stay at their previous values. A fit with an empty regime should therefore be re-estimated with fewer regimes or other starting values.
 #'   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
 #'   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
@@ -1683,7 +1683,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
@@ -1946,7 +1946,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
-#'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix.This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
+#'  \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARXmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
@@ -1957,7 +1957,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
 #'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
 #'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'    \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
 #'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
@@ -1977,19 +1977,19 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
 #'    \code{\link{LMCLRTest}}).
 #'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
 #'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
 #'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
 #'    or remove one.
-#'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and reproduces the long-standing unconstrained update, including its margin-0 stationarity guard, decision-for-decision. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
+#'  \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and gives the unconstrained update, in which an autoregressive update that would make the process nonstationary is rejected and the previous value kept. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
 #'    the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
 #'    (its constraint tolerance) is projected onto it.
 #'  \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
 #'  \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
-#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton (1994) and of earlier versions of this package); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
-#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
+#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
+#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -1998,33 +1998,33 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
 #' 
-#' @return List of class \code{MSARXmdl} (\code{S3} object) with model attributes including:
+#' @return List of class \code{MSARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
-#'   \item y: a \code{(T x 1)} matrix of observations.
-#'   \item X: a \code{(T-p x p + const)} matrix of lagged observations with a leading column of \code{1}s.
+#'   \item y: a \code{(T-p x 1)} matrix of observations (the first \code{p} are used as lags only).
+#'   \item X: a \code{(T-p x (1 + p + qz))} matrix of lagged observations and regressors, with a leading column of \code{1}s.
 #'   \item x: a \code{(T-p x p)} matrix of lagged observations.
-#'   \item fitted: a \code{(T x 1)} matrix of fitted values.
-#'   \item resid: a \code{(T x 1)} matrix of residuals.
+#'   \item fitted: a \code{(T-p x 1)} matrix of fitted values.
+#'   \item resid: a \code{(T-p x 1)} matrix of residuals.
 #'   \item intercept: a \code{(k x 1)} vector of estimated intercepts of each process.
 #'   \item mu: a \code{(k x 1)} vector of estimated means of each process.
 #'   \item beta: a \code{((1 + p + qz) x k)} matrix of estimated coefficients.
 #'   \item betaZ: a \code{(qz x q)} matrix of estimated exogenous regressor coefficients.
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item stdev: a \code{(k x 1)} vector of estimated standard deviation of each process.
-#'   \item sigma: a \code{(k x 1)} estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu} and \code{vech(sigma)}.
+#'   \item sigma: a \code{(k x 1)} matrix with the estimated variance of each regime.
+#'   \item theta: vector containing: the means (one per regime; one when \code{msmu=FALSE}), \code{phi}, \code{betaZ}, the variances (one per regime; one when \code{msvar=FALSE}), and \code{vec(P)} (the transition matrix, column by column).
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise. This is the same as \code{theta_sig_ind} in \code{MSARmdl}.
 #'   \item theta_P_ind: vector indicating location of transition matrix elements with \code{1} and \code{0} otherwise.
 #'   \item stationary: Boolean indicating if process is stationary if \code{TRUE} or non-stationary if \code{FALSE}.
-#'   \item n: number of observations (same as \code{T}).
+#'   \item n: number of observations used in the fit (\code{T-p}).
 #'   \item p: number of autoregressive lags.
 #'   \item q: number of series. This is always \code{1} in \code{MSARmdl}.
 #'   \item k: number of regimes in estimated model.
 #'   \item P: a \code{(k x k)} transition matrix.
 #'   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
-#'   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+#'   \item St: a \code{(T-p x k)} matrix with smoothed probabilities of each regime at each time \code{t}.
 #'   \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates. When the mean switches, the means of all regimes are solved jointly, and with an empty regime that system cannot be solved: the means of every regime, including the regimes in use, can then stay at their previous values. A fit with an empty regime should therefore be re-estimated with fewer regimes or other starting values.
 #'   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
 #'   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
@@ -2040,7 +2040,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
@@ -2299,7 +2299,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #' @description This function estimates a Markov-switching vector autoregressive model 
 #' 
 #' @param Y (\code{T x q}) vector with observational data.
-#' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{0}.
+#' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{1}.
 #' @param k integer for the number of regimes to use in estimation. Must be greater than or equal to \code{2}.
 #' @param control List with optimization options including:
 #' \itemize{
@@ -2307,7 +2307,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
-#'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
+#'  \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSVARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
@@ -2318,7 +2318,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
 #'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
 #'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'    \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
 #'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
@@ -2338,7 +2338,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
 #'    \code{\link{LMCLRTest}}).
 #'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
 #'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
 #'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
 #'    or remove one.
@@ -2346,8 +2346,8 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
 #'  \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
-#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton (1994) and of earlier versions of this package); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
-#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
+#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
+#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -2361,28 +2361,28 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'   \item y: a \code{(T-p x q)} matrix of observations.
 #'   \item X: a \code{(T-p x p*q + const)} matrix of lagged observations with a leading column of \code{1}s.
 #'   \item x: a \code{(T-p x p*q)} matrix of lagged observations.
-#'   \item fitted: a \code{(T x q)} matrix of fitted values.
+#'   \item fitted: a \code{(T-p x q)} matrix of fitted values.
 #'   \item resid: a \code{(T-p x q)} matrix of residuals.
 #'   \item intercept: a \code{(k x q)} matrix of estimated intercepts of each process.
 #'   \item mu: a \code{(k x q)} matrix of estimated means of each process.
-#'   \item beta: a list containing \code{k} separate \code{((1 + p) x q)} matrix of estimated coefficients for each regime.  
+#'   \item beta: a list containing \code{k} separate \code{((1 + p*q) x q)} matrix of estimated coefficients for each regime.  
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item Fmat: Companion matrix containing autoregressive coefficients.
 #'   \item stdev: List with \code{k} \code{(q x q)} matrices with estimated standard deviation on the diagonal.
 #'   \item sigma: List with \code{k} \code{(q x q)} matrices with estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu} and \code{vech(sigma)}.
+#'   \item theta: vector containing: the means (\code{q} entries per regime, regime by regime; one set when \code{msmu=FALSE}), \code{vec(t(phi))}, \code{vech(sigma)} for each regime (one when \code{msvar=FALSE}), and \code{vec(P)} (the transition matrix, column by column).
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
 #'   \item theta_P_ind: vector indicating location of transition matrix elements with \code{1} and \code{0} otherwise.
 #'   \item stationary: Boolean indicating if process is stationary if \code{TRUE} or non-stationary if \code{FALSE}.
-#'   \item n: number of observations (same as \code{T}).
+#'   \item n: number of observations used in the fit (\code{T-p}).
 #'   \item p: number of autoregressive lags.
 #'   \item q: number of series.
 #'   \item k: number of regimes in estimated model.
 #'   \item P: a \code{(k x k)} transition matrix.
 #'   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
-#'   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+#'   \item St: a \code{(T-p x k)} matrix with smoothed probabilities of each regime at each time \code{t}.
 #'   \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates. When the mean switches, the means of all regimes are solved jointly, and with an empty regime that system cannot be solved: the means of every regime, including the regimes in use, can then stay at their previous values. A fit with an empty regime should therefore be re-estimated with fewer regimes or other starting values.
 #'   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
 #'   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
@@ -2398,7 +2398,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
@@ -2651,7 +2651,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #' @description This function estimates a Markov-switching vector autoregressive model with exogenous regressors.
 #'
 #' @param Y (\code{T x q}) vector with observational data.
-#' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{0}.
+#' @param p integer for the number of lags to use in estimation. Must be greater than or equal to \code{1}.
 #' @param k integer for the number of regimes to use in estimation. Must be greater than or equal to \code{2}.
 #' @param Z a \code{(T x qz)} matrix of exogenous regressors.
 #' @param control List with optimization options including:
@@ -2660,7 +2660,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
 #'  \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
 #'  \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
-#'  \item init_theta: vector of initial values. vector must contain \code{(1 x q)} vector \code{mu}, \code{vech(sigma)}, and \code{vec(P)} where sigma is a \code{(q x q)} covariance matrix. This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
+#'  \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSVARXmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
 #'  \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
 #'  \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
 #'  \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
@@ -2671,7 +2671,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'    Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
 #'  \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
 #'    In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-#'    \code{"trace"} is the rule of earlier versions, kept to reproduce their results: the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
+#'    \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
 #'  \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
 #'  \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
 #'    estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
@@ -2691,7 +2691,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'    the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
 #'    \code{\link{LMCLRTest}}).
 #'  \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-#'    meaning (it is no longer restricted to the EM algorithm). Supply one of the two names; supplying both with
+#'    meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
 #'    different values is an error. The fitted model reports the bound in force under both names, in its outputs
 #'    and in its stored \code{control}; when reusing that stored control with a different bound, change both names
 #'    or remove one.
@@ -2699,8 +2699,8 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item maxit: integer determining the maximum number of EM iterations.
 #'  \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
 #'  \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
-#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton (1994) and of earlier versions of this package); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
-#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned (the convention of earlier versions). The output element \code{descents} reports the number of likelihood decreases observed along the path.
+#'  \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
+#'  \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
 #'  \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
 #'  \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
 #'  \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
@@ -2709,34 +2709,34 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'  \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
 #' }
 #' 
-#' @return List of class \code{MSVARXmdl} (\code{S3} object) with model attributes including:
+#' @return List of class \code{MSVARmdl} (\code{S3} object) with model attributes including:
 #' \itemize{
 #'   \item y: a \code{(T-p x q)} matrix of observations.
-#'   \item X: a \code{(T-p x p*q + const)} matrix of lagged observations with a leading column of \code{1}s.
+#'   \item X: a \code{(T-p x (1 + p*q + qz))} matrix of lagged observations and regressors, with a leading column of \code{1}s.
 #'   \item x: a \code{(T-p x p*q)} matrix of lagged observations.
 #'   \item resid: a \code{(T-p x q)} matrix of residuals.
-#'   \item fitted: a \code{(T x q)} matrix of fitted values.
+#'   \item fitted: a \code{(T-p x q)} matrix of fitted values.
 #'   \item intercept: a \code{(k x q)} matrix of estimated intercepts of each process.
 #'   \item mu: a \code{(k x q)} matrix of estimated means of each process.
-#'   \item beta: a list containing \code{k} separate \code{((1 + p + qz) x q)} matrix of estimated coefficients for each regime.
+#'   \item beta: a list containing \code{k} separate \code{((1 + p*q + qz) x q)} matrix of estimated coefficients for each regime.
 #'   \item betaZ: a \code{(qz x q)} matrix of estimated exogenous regressor coefficients.
 #'   \item phi: estimates of autoregressive coefficients.
 #'   \item Fmat: Companion matrix containing autoregressive coefficients.
 #'   \item stdev: List with \code{k} \code{(q x q)} matrices with estimated standard deviation on the diagonal.
 #'   \item sigma: List with \code{k} \code{(q x q)} matrices with estimated covariance matrix.
-#'   \item theta: vector containing: \code{mu} and \code{vech(sigma)}.
+#'   \item theta: vector containing: the means (\code{q} entries per regime, regime by regime; one set when \code{msmu=FALSE}), \code{vec(t(phi))}, \code{vec(betaZ)}, \code{vech(sigma)} for each regime (one when \code{msvar=FALSE}), and \code{vec(P)} (the transition matrix, column by column).
 #'   \item theta_mu_ind: vector indicating location of mean with \code{1} and \code{0} otherwise.
 #'   \item theta_sig_ind: vector indicating location of variance and covariances with \code{1} and \code{0} otherwise.
 #'   \item theta_var_ind: vector indicating location of variances with \code{1} and \code{0} otherwise.
 #'   \item theta_P_ind: vector indicating location of transition matrix elements with \code{1} and \code{0} otherwise.
 #'   \item stationary: Boolean indicating if process is stationary if \code{TRUE} or non-stationary if \code{FALSE}.
-#'   \item n: number of observations (same as \code{T}).
+#'   \item n: number of observations used in the fit (\code{T-p}).
 #'   \item p: number of autoregressive lags.
 #'   \item q: number of series.
 #'   \item k: number of regimes in estimated model.
 #'   \item P: a \code{(k x k)} transition matrix.
 #'   \item pinf: a \code{(k x 1)} vector with limiting probabilities of each regime.
-#'   \item St: a \code{(T x k)} vector with smoothed probabilities of each regime at each time \code{t}.
+#'   \item St: a \code{(T-p x k)} matrix with smoothed probabilities of each regime at each time \code{t}.
 #'   \item regime_empty: Logical vector of length \code{k}: \code{TRUE} for a regime whose smoothed probabilities sum to less than \code{1e-6} times the number of observations, that is, a regime to which the fit assigns essentially no observations. The fit then uses fewer regimes than \code{k}, although it can report \code{converged = TRUE}. The EM algorithm does not update the variance or the transition probabilities of such a regime: they keep the values they had when the regime emptied, so they are not estimates. When the mean switches, the means of all regimes are solved jointly, and with an empty regime that system cannot be solved: the means of every regime, including the regimes in use, can then stay at their previous values. A fit with an empty regime should therefore be re-estimated with fewer regimes or other starting values.
 #'   \item deltath: double with the maximum relative change in vector \code{theta} on the last iteration.
 #'   \item iterations: number of EM iterations performed to achieve convergence (if less than \code{maxit}).
@@ -2752,7 +2752,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #'   \item Hess: Hessian of the log-likelihood with respect to the free parameters (see \code{\link{thetaSE}}), approximated using \code{\link[numDeriv]{hessian}}. Only returned if \code{getSE=TRUE}.
 #'   \item info_mat: Covariance matrix of \code{theta} (despite its name, not the information matrix), obtained from \code{Hess} (see \code{\link{thetaSE}}); \code{NA} for parameters without a standard error. Only returned if \code{getSE=TRUE}.
 #'   \item se_status: \code{"regular"}, \code{"flat"} (the likelihood is flat in some direction: the parameters involved are not identified and have \code{NA}), \code{"not_maximum"} (the reported point is not a local maximum: all \code{NA}) or \code{"nonfinite"} (the log-likelihood could not be evaluated near the estimate: all \code{NA}). See \code{\link{thetaSE}}. Only returned if \code{getSE=TRUE}.
-#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor, a transition probability at 0, 1 or a user bound, autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
+#'   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
 #'   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
 #'   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
 #'   \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.

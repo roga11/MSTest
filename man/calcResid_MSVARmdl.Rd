@@ -9,7 +9,7 @@ calcResid_MSVARmdl(mdl, mu, k)
 \arguments{
 \item{mdl}{List containing relevant parameters.}
 
-\item{mu}{Vector with mean in each regime.}
+\item{mu}{List of \code{M} (\code{q x (p+1)}) matrices, one per extended state; column \code{j} holds the means of the regimes at lag \code{j-1}.}
 
 \item{k}{Number of regimes. Must be greater than or equal to \code{2}.}
 }
