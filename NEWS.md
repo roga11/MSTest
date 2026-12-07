@@ -14,6 +14,8 @@
 
 ## Fixes
 
+* `MMCLRTest()` with `crn = FALSE`: when the p-value at the estimate (`pval_0`) was larger than every p-value of the search, `pval` was `pval_0` but `theta_h0` was the best point of the search, so the reported p-value had not been computed at the reported parameter. `theta_h0` is now the estimate in that case. Results with the default `crn = TRUE` are unchanged.
+
 * `MMCLRTest()` and `DLMMCTest()`: with two or more autoregressive
   coefficients, a single number given for `phi_low` or `phi_upp` stopped with
   an error about matrix dimensions. A single number is now applied to every

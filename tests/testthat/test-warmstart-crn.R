@@ -178,6 +178,36 @@ test_that("common random numbers: every candidate is evaluated with the same ran
   expect_gt(length(unique(rec$v)), 5L)
 })
 
+test_that("MMCLRTest reports the estimate when its p-value is the largest (crn = FALSE)", {
+  skip_on_cran()
+  # The p-value function is replaced: the first evaluation (at the estimate,
+  # before the search) returns 0.6; later ones return 0.1 at the estimate and
+  # 0.3 elsewhere. The reported p-value is then 0.6, computed at the estimate,
+  # and the reported parameter must be the estimate, not the best point of the
+  # search.
+  rec <- new.env(); rec$first <- NULL
+  stepfun <- function(theta, mdl_h0, ...){
+    th <- as.numeric(theta)
+    if (is.null(rec$first)){ rec$first <- th; return(0.6) }
+    if (isTRUE(all.equal(th, rec$first))) 0.1 else 0.3
+  }
+  local_mocked_bindings(MMCLRpval_fun = stepfun,
+                        MMCLRpval_fun_min = function(theta, mdl_h0, ...) -stepfun(theta, mdl_h0),
+                        .package = "MSTest")
+  for (ty in c("pso", "GenSA", "GA")){
+    rec$first <- NULL
+    ctl <- list(N = N_SIM, mc_seed = 11, type = ty, maxit = 5, threshold_stop = 1, silence = TRUE,
+                CI_union = FALSE, crn = FALSE,
+                mdl_h0_control = list(const = TRUE, getSE = FALSE),
+                mdl_h1_control = list(getSE = FALSE, use_diff_init = 1))
+    a <- suppressWarnings(MMCLRTest(y_uni, p = 1, k0 = 1, k1 = 2, control = ctl))
+    expect_identical(as.numeric(a$pval), 0.6)
+    expect_identical(as.numeric(a$pval_0), 0.6)
+    expect_equal(as.numeric(a$theta_h0), as.numeric(a$mdl_h0$theta), tolerance = 0)
+    expect_gt(a$optim_diagnostics$feval, 1)
+  }
+})
+
 test_that("MMCLRTest early stop: pval_0 >= threshold_stop skips the search", {
   skip_on_cran()
   # True-null data with a low threshold: the theta_0 evaluation should settle it.

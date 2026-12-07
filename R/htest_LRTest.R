@@ -679,7 +679,7 @@ MMC_bounds <- function(mdl_h0, con){
 #'   \item mdl_h1_mmc: List with unrestricted model attributes (same as \code{mdl_h1}).
 #'   \item LRT_0: Value of test statistic from observed data.
 #'   \item pval: Maximized p-value of the Maximized Monte Carlo Likelihood Ratio Test.
-#'   \item theta_h0: Parameter value of the null model at which the reported \code{pval} is attained: the best point of the search, or the reference point (the estimate, or its projection on the boundary with \code{box_boundary = "face"}) when the search is skipped by \code{threshold_stop}, or when the reference point lies outside the box and has the larger p-value.
+#'   \item theta_h0: Parameter value of the null model at which the reported \code{pval} was computed: the best point of the search, or the reference point (the estimate, or its projection on the boundary with \code{box_boundary = "face"}) when the search is skipped by \code{threshold_stop} or when the p-value at the reference point is larger than the best p-value of the search.
 #'   \item theta_h1: Parameter vector of the unrestricted model.
 #'   \item control: List with test procedure options used.
 #'   \item mmc_optimout: Optimization output object returned by the selected optimizer (\code{pso}, \code{GenSA}, or \code{GA}). For \code{k0 >= 2} the search itself runs over a reduced parameter vector (the transition matrix contributes only its free entries), and the optimizer's reported solution (\code{$par} for \code{pso}/\code{GenSA}, \code{@solution} for \code{GA}) is mapped back to the full \code{theta} coordinates used everywhere else in the return value; other diagnostic fields inside \code{mmc_optimout} (e.g. \code{pso}'s \code{trace.stats$x}, \code{GenSA}'s \code{trace.mat}) are left in the reduced search coordinates.
@@ -897,11 +897,14 @@ MMCLRTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
     theta <- as.numeric(theta)
   }
   # ----- Reported p-value and parameter. The maximized p-value is at least
-  # p_ref; this is imposed here and not left to the optimizer. When the
-  # reference point lies outside the box (face mode, or an estimate outside the
-  # box under estim_union = FALSE) and p_ref is strictly larger than the best
-  # p-value of the search, the reference point is the reported parameter.
-  if ((is_face || start_moved) && !is_early_stop && p_ref > pval){
+  # p_ref; this is imposed here and not left to the optimizer. When p_ref is
+  # strictly larger than the best p-value of the search, the reference point is
+  # the reported parameter, so that the reported p-value is the one computed at
+  # the reported parameter. This happens when the reference point lies outside
+  # the box (face mode, or an estimate outside the box under
+  # estim_union = FALSE), or with crn = FALSE, where the search can obtain a
+  # smaller p-value at the estimate than p_ref.
+  if (!is_early_stop && p_ref > pval){
     theta <- ref_point
   }
   pval <- max(pval, p_ref)
