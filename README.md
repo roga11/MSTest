@@ -28,8 +28,8 @@ The MSTest package includes four datasets that can be used as examples:
   
 * hamilton84GNP: US GNP data from 1951Q2 - 1984Q4 used in Hamilton (1989) and Hansen (1992; 1996)
 * chp10GNP: US GNP data from 1951Q2 - 2010Q4 used by Carrasco, Hu and Ploberger (2014)
-* USGNP: US GNP data from 1947Q2 - 2024Q2 from FRED
-* USRGDP: US real GDP data from 1947Q2 - 2024Q2 from FRED 
+* USGNP: US real GNP data from 1947Q2 - 2026Q3 from FRED
+* USRGDP: US real GDP data from 1947Q2 - 2026Q3 from FRED 
   
 They can be loaded using the following code. 
 ```{r}

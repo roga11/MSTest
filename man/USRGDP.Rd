@@ -3,12 +3,13 @@
 \docType{data}
 \name{USRGDP}
 \alias{USRGDP}
-\title{US Real GDP data 1947Q2 - 2024Q2}
+\title{US real GDP data 1947Q2 - 2026Q3}
 \format{
+A data frame with 318 rows:
 \describe{
-  \item{Date}{Vector of dates}
-  \item{RGDP}{US Real GDP series}
-  \item{RGDP_gr}{log difference of US Real GDP series}
+  \item{Date}{First day of the quarter}
+  \item{RGDP}{US real GDP}
+  \item{RGDP_gr}{Quarterly growth of US real GDP in percent (100 times the log difference)}
 }
 }
 \source{
@@ -18,11 +19,14 @@
 USRGDP
 }
 \description{
-This data is used in Rodriguez-Rondon & Dufour (2026a). The series ranges from
-1947Q2 to 2024Q2.
+Quarterly US real gross domestic product (FRED series GDPC1, billions of
+chained 2017 dollars, seasonally adjusted annual rate) from 1947Q2 to 2026Q3, as retrieved
+in December 2026. Earlier versions of the package held the series up to 2024Q2, as
+retrieved in September 2024 and used in Rodriguez-Rondon & Dufour (2026a); the whole
+series has been revised since.
 }
 \references{
-U.S. Bureau of Economic Analysis, Real Gross Domestic Product [GDPC1], retrieved from FRED, Federal Reserve Bank of St. Louis; \emph{\url{https://fred.stlouisfed.org/series/GDPC1}}, September, 2024.
+U.S. Bureau of Economic Analysis, Real Gross Domestic Product [GDPC1], retrieved from FRED, Federal Reserve Bank of St. Louis; \emph{\url{https://fred.stlouisfed.org/series/GDPC1}}, December, 2026.
 
 Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 }

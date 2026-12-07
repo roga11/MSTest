@@ -1,13 +1,25 @@
+#' Builds the datasets that ship with the package from the files in
+#' inst/extdata. Run from the package root: Rscript data-raw/MSTest_raw_pckg_data.R
+#'
+#' The two FRED files (US_RGNP_<first date>_<last date>.csv and
+#' US_RGDP_<first date>_<last date>.csv) are written by the script
+#' UpdateFREDData.R, which is kept outside the package.
 #' -----------------------------------------------------------------------------
-#' Rodriguez-Rondon & Dufour (2026a) Real GDP data
-rm(list=ls())
-USRGDP <- read.table('inst/extdata/US_RGDP_19470401_20240401.csv', sep = ',', header = T)
+#' File of a FRED series in inst/extdata; its name carries the sample dates.
+fred_file <- function(name){
+  f <- list.files('inst/extdata', full.names = TRUE,
+                  pattern = paste0('^', name, '_[0-9]{8}_[0-9]{8}\\.csv$'))
+  if (length(f) != 1) stop('expected exactly one file for ', name, ', found ', length(f))
+  f
+}
+#' -----------------------------------------------------------------------------
+#' US real GDP (FRED series GDPC1)
+USRGDP <- read.table(fred_file('US_RGDP'), sep = ',', header = T)
 colnames(USRGDP) <- c('Date','RGDP','RGDP_gr')
 usethis::use_data(USRGDP, overwrite = TRUE)
 #' -----------------------------------------------------------------------------
-#' Rodriguez-Rondon & Dufour (2026a) GNP data
-rm(list=ls())
-USGNP <- read.table('inst/extdata/US_GNP_19470401_20240401.csv', sep = ',', header = T)
+#' US real GNP (FRED series GNPC96)
+USGNP <- read.table(fred_file('US_RGNP'), sep = ',', header = T)
 colnames(USGNP) <- c('Date','GNP','GNP_gr')
 usethis::use_data(USGNP, overwrite = TRUE)
 #' -----------------------------------------------------------------------------

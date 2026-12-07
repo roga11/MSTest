@@ -3,26 +3,31 @@
 \docType{data}
 \name{USGNP}
 \alias{USGNP}
-\title{US GNP data 1947Q2 - 2024Q2}
+\title{US real GNP data 1947Q2 - 2026Q3}
 \format{
+A data frame with 318 rows:
 \describe{
-  \item{Date}{Vector of dates}
-  \item{GNP}{US GNP series}
-  \item{GNP_gr}{log difference of US GNP series}
+  \item{Date}{First day of the quarter}
+  \item{GNP}{US real GNP}
+  \item{GNP_gr}{Quarterly growth of US real GNP in percent (100 times the log difference)}
 }
 }
 \source{
-\url{https://fred.stlouisfed.org/graph/?g=UKDQ}
+\url{https://fred.stlouisfed.org/series/GNPC96}
 }
 \usage{
 USGNP
 }
 \description{
-This data is used in Rodriguez-Rondon & Dufour (2026a). The series ranges from
-1947Q2 to 2024Q2.
+Quarterly US real gross national product (FRED series GNPC96, billions of
+chained 2017 dollars, seasonally adjusted annual rate) from 1947Q2 to 2026Q3, as retrieved
+in December 2026. It extends the real GNP series of \code{\link{hamilton84GNP}} and
+\code{\link{chp10GNP}} with current data. Earlier versions of the package held nominal GNP
+(FRED series GNP) up to 2024Q2 under this name; that series was used in Rodriguez-Rondon &
+Dufour (2026a).
 }
 \references{
-U.S. Bureau of Economic Analysis, Gross National Product [GNP], retrieved from FRED, Federal Reserve Bank of St. Louis; \emph{\url{https://fred.stlouisfed.org/series/GNP}}, September, 2024.
+U.S. Bureau of Economic Analysis, Real Gross National Product [GNPC96], retrieved from FRED, Federal Reserve Bank of St. Louis; \emph{\url{https://fred.stlouisfed.org/series/GNPC96}}, December, 2026.
 
 Rodriguez-Rondon, G., & Dufour, J.-M. 2026a. "Monte Carlo Likelihood-Ratio Tests for Markov Switching Models." \emph{Bank of Canada Staff Working Paper}, No. 2026-23. doi: 10.34989/swp-2026-23.
 }

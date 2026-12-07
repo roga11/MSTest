@@ -189,6 +189,15 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
 * `fitted()` of the switching AR and VAR models is the observation minus the
   residual.
 
+## Data
+
+* `USGNP` now holds real GNP (FRED series GNPC96), from 1947Q2 to 2026Q3. It
+  held nominal GNP (FRED series GNP) up to 2024Q2, which is not comparable
+  with the real GNP series `hamilton84GNP` and `chp10GNP`. Results computed
+  from `USGNP` change.
+* `USRGDP` is extended to 2026Q3. The whole series is the current FRED
+  vintage, so values of earlier quarters are revised.
+
 ## Removed and changed interfaces
 
 * `print()` and `summary()` methods for class `BootLRTest` (no function created
