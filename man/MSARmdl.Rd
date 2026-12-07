@@ -13,62 +13,32 @@ MSARmdl(Y, p, k, control = list())
 
 \item{k}{integer for the number of regimes to use in estimation. Must be greater than or equal to \code{2}.}
 
-\item{control}{List with model options including:
+\item{control}{List of settings. The entries are described briefly here; the sections after \sQuote{Value} explain when to change them.
 \itemize{
- \item getSE: Boolean. If \code{TRUE} standard errors are computed and returned. If \code{FALSE} standard errors are not computed. Default is \code{TRUE}.
- \item se_method: String determining the standard-error method. Options are \code{"hessian"} (default; see \code{\link{thetaSE}}) and \code{"louis"}: the standard errors one would have if the regimes were observed, which are usually smaller than the Hessian-based ones (in theory never larger); use them only as a diagnostic (see \code{\link{thetaSE_louis}}).
- \item msmu: Boolean. If \code{TRUE} model is estimated with switch in mean. If \code{FALSE} model is estimated with constant mean. Default is \code{TRUE}.
- \item msvar: Boolean. If \code{TRUE} model is estimated with switch in variance. If \code{FALSE} model is estimated with constant variance. Default is \code{TRUE}.
- \item init_theta: vector of initial values, in the order and with the length of \code{theta} (see \code{theta} under Value). This is optional. Default is \code{NULL}, in which case \code{\link{initVals_MSARmdl}} is used to generate initial values. The last \code{k*k} entries must be \code{vec(P)} (column-major) with entries in [0,1] and columns summing to 1; invalid values raise an error.
- \item init_theta_extra: List of additional deterministic starting vectors (same parameter ordering as \code{theta}) that are attempted first and compete with the \code{use_diff_init} random starts on log-likelihood (used internally by the Monte Carlo LR tests for warm starts; see \code{\link{warmstart_theta}}). Unlike \code{init_theta}, these do not bypass the multi-start search. Non-finite vectors are dropped; a wrong-length vector falls back to a random start. Default is \code{NULL}.
- \item init_method: Passive marker used by the Monte Carlo LR testing functions (\code{"warmstart"} or \code{"random"}); it has no effect on direct estimation. Default is \code{NULL}.
- \item variance_constraint: Lower bound (floor) on the regime variances, as a fraction of the variance of the one-regime model fitted to the same sample. It is used by both estimation methods. Default is \code{0.01}; \code{0} means no floor; the value must be at most \code{1}. With one series, every regime variance is at least \code{variance_constraint} times the one-regime variance (so a regime standard deviation is at least 10\% of the one-regime standard deviation by default). With several series see \code{variance_constraint_rule}.
-   The floor is needed because the likelihood of a Gaussian mixture or Markov switching model is unbounded: a regime variance driven to zero on a few observations sends the likelihood to infinity, so the unconstrained maximum likelihood estimate does not exist (Kiefer and Wolfowitz, 1956; Day, 1969; Hamilton, 1994, p. 689). Bounding the regime variances restores a well-defined maximizer (Hathaway, 1985, 1986, who bounds the ratios of the component scales); the data-dependent form used here follows Kasahara and Shimotsu (2018), on the variance scale.
-   Under \code{method = "EM"} a variance update that falls outside the bounds is set to the nearest bound in each iteration, which is the exact maximization of that step subject to the bounds; under \code{method = "MLE"} the bounds are inequality constraints of the optimizer. Fitted variances that end at the floor are reported in \code{sigma_floor_binding} and their standard errors are \code{NA} (they are estimates at a bound). The floor itself is returned in \code{sigma_floor}: a number with one series, and with several series under the default rule the matrix \code{variance_constraint * S}, where \code{S} is the covariance matrix of the one-regime model.
- \item variance_constraint_upp: Optional upper bound (ceiling) on the regime variances, as a multiple of the variance of the one-regime model fitted to the same sample. Default is \code{NULL} (no ceiling). The value must be at least \code{1} and larger than \code{variance_constraint}. A ceiling is not needed to estimate a model; set one only when a procedure you use requires the variances to be bounded above.
-   Choosing the value: if the least frequent regime occurs a share \code{w} of the time, its variance at the true parameter values is at most about \code{1/w} times the one-regime variance, so the ceiling should be several times larger than \code{1/w} (a ceiling of \code{10} is safe only if every regime holds well over 10\% of the sample; a smaller ceiling cuts off a rare regime with a large variance).
-   Fitted variances that end at the ceiling are reported in \code{sigma_ceiling_binding} and their standard errors are \code{NA}. The ceiling itself is returned in \code{sigma_ceiling} (\code{Inf} when there is none). With several series a ceiling requires \code{variance_constraint_rule = "relative"}.
- \item variance_constraint_rule: Form of the bounds when there are several series; it has no effect with one series. With \code{S} the covariance matrix of the one-regime model and \code{Sigma} a regime covariance matrix: \code{"relative"} (default) requires \code{Sigma - variance_constraint * S} to be positive semidefinite, and \code{variance_constraint_upp * S - Sigma} to be positive semidefinite when a ceiling is set.
-   In words: for every combination of the series, the variance of that combination in each regime is at least \code{variance_constraint} times (and at most \code{variance_constraint_upp} times) its variance in the one-regime model. These bounds do not depend on the units in which the series are measured, like the multivariate condition of Hathaway (1985); the estimates then do not depend on the units either, up to the convergence tolerance of the estimation (\code{ltol}, \code{thtol}).
-   \code{"trace"} requires the smallest eigenvalue of \code{Sigma} to be at least \code{variance_constraint * trace(S)/q}. It depends on the units of the series (a series measured on a much smaller scale than the others is then held far above its own variance) and it has no ceiling.
- \item em_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "EM"}. \code{0} or a negative value means no floor (\code{variance_constraint} itself may not be negative).
- \item transition_constraint: Double bounding the transition probabilities away from 0 and 1 during
-   estimation: \code{p_ij >= transition_constraint} for every entry of the transition matrix. Because the
-   columns sum to 1, this also bounds every entry from above: each entry is at most \code{1 -
-   (k-1)*transition_constraint}, so at \code{k > 2} choose the bound with this cap in mind (a bound of 0.05
-   caps the diagonal entries at 0.90 for \code{k = 3}). It must be less than \code{1/k} (otherwise no
-   transition matrix satisfies it, which is an error); \code{0} (the default) means no bound, and a negative
-   value is an error. The bound applies under both estimation methods. With \code{method = "EM"} the constrained
-   update of the transition matrix is the exact maximizer of the expected complete-data log-likelihood over the
-   bounded set (a water-filling solution), so the monotone-ascent property of the EM algorithm is preserved
-   (Kim and Taylor, 1995), and starting values are projected onto the bounded set. With \code{method = "MLE"}
-   the bound is imposed as lower limits on the transition probabilities in the optimizer, combined with any
-   limits given in \code{mle_theta_low}. Intended for procedures whose theory requires transition probabilities
-   bounded away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021; Rodriguez-Rondon and Dufour,
-   2026). Fitted entries at the bound are reported in \code{P_constraint_binding} and have no standard error
-   (\code{NA}; see \code{\link{thetaSE}}). In the testing functions the same bound can be set for the null and
-   the alternative model through \code{transition_constraint_h0} and \code{transition_constraint_h1} (see
-   \code{\link{LMCLRTest}}).
- \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted with the same
-   meaning (it applies under both estimation methods). Supply one of the two names; supplying both with
-   different values is an error. The fitted model reports the bound in force under both names, in its outputs
-   and in its stored \code{control}; when reusing that stored control with a different bound, change both names
-   or remove one.
- \item stationarity_constraint: Double giving a stationarity margin \code{delta} on the (common, non-switching) autoregressive coefficients: the fitted process satisfies companion spectral radius \code{<= 1 - delta}. \code{0} (the default) or a negative value disables the constraint and gives the unconstrained update, in which an autoregressive update that would make the process nonstationary is rejected and the previous value kept. At \code{p = 1} the constrained EM update is exact (the clip of the weighted-least-squares solve is the constrained maximizer of the expected complete-data log-likelihood, with the exogenous coefficients -- when present -- re-solved exactly at the clipped value); for \code{p >= 2} the update uses a root-scaling projection accepted only when it does not lower the M-step objective, so the autoregressive step never lowers the expected complete-data log-likelihood. Starting values are projected into
-   the margin region when the constraint is enabled. Intended for comparability with procedures whose validity theory assumes stationarity, such as parametric bootstrap tests (Basawa, Mallik, McCormick, Reeves and Taylor, 1991); the Monte Carlo likelihood-ratio tests themselves do not require it. Distinct from \code{MMCLRTest}'s \code{stationary_constraint} (the search's stationarity penalty); \code{MMCLRTest} imposes the margin on its nuisance search set as well only when its control \code{box_match_constraints} is set to \code{TRUE}. A binding fit is flagged in \code{phi_constraint_binding} and the autoregressive block's standard errors are set to \code{NA}. For \code{method = "MLE"} the margin imposes the characteristic-root bound moduli \code{>= 1/(1 - delta)} whenever it is set (independently of \code{mle_stationary_constraint}), and a fit the solver leaves marginally outside the bound
-   (its constraint tolerance) is projected onto it.
- \item method: string determining which method to use. Options are \code{'EM'} for EM algorithm or \code{'MLE'} for Maximum Likelihood Estimation.  Default is \code{'EM'}. Any other value is an error.
- \item maxit: integer determining the maximum number of EM iterations.
- \item thtol: double determining the convergence criterion for the relative change in the parameter estimates \code{theta} between iterations (used when \code{conv} is \code{"theta"}, \code{"both"}, or \code{"both-A"}). Default is \code{1e-6}.
- \item ltol: double determining the convergence criterion for the relative change in the log-likelihood between iterations (used when \code{conv} is \code{"loglik"}, \code{"both"}, \code{"loglik-A"}, or \code{"both-A"}). Default is \code{1e-7}.
- \item conv: string determining the EM convergence criterion. \code{"loglik"} (the default) stops on the relative change in the log-likelihood; \code{"theta"} stops on the relative change in the parameters (the convention of Hamilton, 1994); \code{"both"} requires both, following Krolzig (1997); \code{"loglik-A"} and \code{"both-A"} replace the log-likelihood test with the Aitken-accelerated criterion of Bohning et al. (1994) and McLachlan and Krishnan (2008). Default is \code{"loglik"}.
- \item em_best_iterate: Boolean. If \code{TRUE} (the default), the EM returns the iterate with the highest log-likelihood visited along the iteration path, with the smoothed probabilities, residuals, and log-likelihood evaluated at that iterate. The filter is initialized at the ergodic distribution implied by the transition matrix, whose dependence on the transition probabilities the EM update does not account for, so individual iterations can reduce the log-likelihood slightly; this option makes the returned fit the best one visited. If \code{FALSE}, the final iterate is returned. The output element \code{descents} reports the number of likelihood decreases observed along the path.
- \item maxit_converge: integer determining the maximum number of initial values attempted until solution is finite. For example, if parameters in \code{theta} or \code{logLike} are \code{NaN} another set of initial values (up to \code{maxit_converge}) is attempted until finite values are returned. This does not occur frequently for most types of data but may be useful in some cases. Once finite values are obtained, this counts as one iteration towards \code{use_diff_init}. Default is \code{10}.
- \item use_diff_init: integer determining how many different initial values to try (that do not return \code{NaN}; see \code{maxit_converge}). Default is \code{1}.
- \item mle_stationary_constraint: Boolean determining if only stationary solutions are considered (if \code{TRUE}) or not (if \code{FALSE}). Default is \code{TRUE}.
- \item mle_variance_constraint: Earlier name of \code{variance_constraint}; still accepted, and read only when \code{method = "MLE"}. A negative value removes every restriction on the variances under that method (\code{variance_constraint} itself may not be negative).
- \item mle_theta_low: Vector with lower bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
- \item mle_theta_upp: Vector with upper bounds on parameters (Used only if method = "MLE"). Default is \code{NULL}.
+ \item msmu: Logical. If \code{TRUE} (the default) the mean switches across regimes; if \code{FALSE} the regimes share one mean.
+ \item msvar: Logical. If \code{TRUE} (the default) the variance switches across regimes; if \code{FALSE} the regimes share one variance.
+ \item method: \code{"EM"} (the default) or \code{"MLE"}. Any other value is an error. See \sQuote{Estimation and convergence}.
+ \item maxit: Whole number. Maximum number of EM iterations; under \code{method = "MLE"}, the maximum number of function evaluations of the optimizer. Default is \code{1000}.
+ \item conv: Rule that stops the EM algorithm: \code{"loglik"} (the default), \code{"theta"}, \code{"both"}, \code{"loglik-A"} or \code{"both-A"}. See \sQuote{Estimation and convergence}.
+ \item ltol: Tolerance for the relative change of the log-likelihood between iterations (used by \code{conv = "loglik"}, \code{"both"}, \code{"loglik-A"}, \code{"both-A"}). Default is \code{1e-7}.
+ \item thtol: Tolerance for the relative change of the parameters between iterations (used by \code{conv = "theta"}, \code{"both"}, \code{"both-A"}), and, under \code{method = "MLE"}, the relative change of the parameters at which the optimizer stops. Default is \code{1e-6}.
+ \item em_best_iterate: Logical. If \code{TRUE} (the default) the EM algorithm returns the iterate with the highest log-likelihood it visited; if \code{FALSE}, the last iterate.
+ \item use_diff_init: Whole number of at least 1. Number of random starting values; the fit with the highest log-likelihood is returned. Default is \code{1}. See \sQuote{Starting values}.
+ \item maxit_converge: Whole number of at least 1. Maximum number of attempts for each starting value when an attempt fails. Default is \code{10}.
+ \item init_theta: Optional starting vector, in the order and with the length of \code{theta} (see \code{theta} under Value). When it is given it is the only starting value. Its last \code{k*k} entries are the transition matrix column by column, with entries in [0, 1] and columns summing to 1; other values are an error. Default is \code{NULL}: random starting values are drawn by \code{\link{initVals_MSARmdl}}.
+ \item init_theta_extra: Optional list of starting vectors that are tried in addition to the random ones. Default is \code{NULL}. See \sQuote{Starting values}.
+ \item init_method: Used by the testing functions (\code{"warmstart"} or \code{"random"}); it has no effect when this function is called directly. Default is \code{NULL}.
+ \item variance_constraint: Lower bound on the regime variances (covariance matrices, with several series), as a fraction of the variance of the one-regime model fitted to the same sample. A number between 0 and 1; \code{0} means no bound. Default is \code{0.01}. See \sQuote{Variance constraint}.
+ \item variance_constraint_upp: Optional upper bound on the regime variances, as a multiple (at least 1) of the variance of the one-regime model. Default is \code{NULL}, no upper bound.
+ \item variance_constraint_rule: Form of the variance bounds with several series: \code{"relative"} (the default) or \code{"trace"}. It has no effect with one series.
+ \item em_variance_constraint, mle_variance_constraint: Earlier names of \code{variance_constraint}, still accepted. See \sQuote{Variance constraint}.
+ \item transition_constraint: Lower bound on every transition probability. A number of at least 0 and below \code{1/k}; \code{0} (the default) means no bound. See \sQuote{Transition bound}.
+ \item em_transition_constraint: Earlier name of \code{transition_constraint}, still accepted.
+ \item stationarity_constraint: Margin \code{delta} kept between the autoregressive coefficients and the edge of the stationary region. A number below 1; \code{0} (the default) or a negative value means no margin. See \sQuote{Stationarity margin}.
+ \item mle_stationary_constraint: Logical, used under \code{method = "MLE"} only. If \code{TRUE} (the default) the optimizer is restricted to stationary autoregressive coefficients.
+ \item mle_theta_low, mle_theta_upp: Optional vectors of lower and upper limits for the parameters, in the order of \code{theta}; used under \code{method = "MLE"} only. Default is \code{NULL}.
+ \item getSE: Logical. If \code{TRUE} (the default) standard errors are computed. See \sQuote{Standard errors}.
+ \item se_method: \code{"hessian"} (the default) or \code{"louis"}. See \sQuote{Standard errors}.
 }}
 }
 \value{
@@ -116,12 +86,70 @@ List of class \code{MSARmdl} (\code{S3} object) with model attributes including:
   \item se_fixed: Logical vector, \code{TRUE} for parameters estimated at a bound (a variance at the floor or at the ceiling, a transition probability at a user bound or within \code{1/n} of 0 or 1, with \code{n} the number of observations, the autoregressive coefficients when \code{stationarity_constraint} is binding). These have no standard error, and the standard errors of the other parameters are computed as if they were known (see \code{\link{thetaSE}}). Only returned if \code{getSE=TRUE}.
   \item nearPD_used: Deprecated; always \code{FALSE} (no repair of the Hessian is performed). Only returned if \code{getSE=TRUE}.
   \item theta_se: standard errors of parameters in \code{theta}.  Only returned if \code{getSE=TRUE}.
-  \item trace: List with Lists of estimation output for each initial value used due to \code{use_diff_init > 1}.
+  \item trace: List with the fit from each starting value. Not returned when \code{init_theta} is given.
 }
 }
 \description{
 This function estimates a Markov-switching autoregressive model
 }
+\section{Estimation and convergence}{
+
+The model is estimated by the EM algorithm (\code{method = "EM"}) or by maximizing the likelihood directly under constraints with \code{nloptr::slsqp} (\code{method = "MLE"}).
+
+The EM algorithm stops when the rule \code{conv} is met, or after \code{maxit} iterations. \code{"loglik"} compares the relative change of the log-likelihood with \code{ltol}. \code{"theta"} compares the relative change of the parameters with \code{thtol} (Hamilton, 1994). \code{"both"} requires both (Krolzig, 1997). \code{"loglik-A"} and \code{"both-A"} use an accelerated version of the log-likelihood rule (B\enc{ö}{o}hning et al., 1994; McLachlan and Krishnan, 2008). The output \code{converged} says whether the rule was met. Under \code{method = "MLE"}, \code{converged} says whether the optimizer reported success, and \code{convergence_code} gives its code.
+
+A single EM iteration can lower the log-likelihood, usually by a small amount: the recursion that computes the likelihood starts from the stationary distribution of the transition matrix, and the update of the transition matrix does not take that into account. The output \code{descents} counts the iterations at which the log-likelihood fell. With \code{em_best_iterate = TRUE} the fit returned is the best one visited.
+}
+
+\section{Starting values}{
+
+The likelihood of a Markov switching model can have several local maxima, so the estimate depends on the starting value. The model is estimated from \code{use_diff_init} random starting values (means and variances drawn around the estimates of the one-regime model, transition probabilities drawn at random), and the fit with the highest log-likelihood is returned; the fits from all starting values are in the output \code{trace}. Use more starting values when repeated runs give different estimates.
+
+Under \code{method = "EM"}, an attempt that stops with an error, or whose log-likelihood or parameters are not finite, is repeated from a new random value, up to \code{maxit_converge} attempts. Under \code{method = "MLE"} only an attempt that stops with an error is repeated; when the optimizer reports failure, the starting value is returned with a warning, unless the result of the optimizer improves on it.
+
+\code{init_theta} replaces the random starting values by one vector; \code{use_diff_init} and \code{maxit_converge} then play no role. \code{init_theta_extra} adds vectors to the random ones; the testing functions use it for starting values built from the fit of the null model (see \code{\link{warmstart_theta}}). A vector in \code{init_theta_extra} with entries that are not finite is dropped; a vector of the wrong length fails and is replaced by a random starting value.
+}
+
+\section{Variance constraint}{
+
+The likelihood of a mixture of normal distributions with component-specific variances is unbounded: it goes to infinity when the mean of one component is set at an observation and its variance goes to zero (Kiefer and Wolfowitz, 1956, p. 905; Hamilton, 1994, p. 689). The same holds for a Markov switching model with regime-specific variances. The regime variances are therefore bounded below. With one series, each regime variance is at least \code{variance_constraint} times the variance of the one-regime model fitted to the same sample (a bound of this kind is used by Kasahara and Shimotsu, 2018). The default, \code{0.01}, seldom binds when the number of regimes is right; it binds more often when the model has more regimes than the data support, as in the alternative model of a test. \code{0} removes the bound.
+
+An upper bound, \code{variance_constraint_upp} times the one-regime variance, is optional. Set one only for a procedure that requires bounded variances, and choose it several times larger than \code{1/w}, where \code{w} is the share of the sample in the least frequent regime.
+
+With several series, write \code{S} for the covariance matrix of the one-regime model and \code{Sigma} for a regime covariance matrix. Under \code{variance_constraint_rule = "relative"} the bounds apply to every linear combination of the series: \code{Sigma - variance_constraint * S} and \code{variance_constraint_upp * S - Sigma} are positive semidefinite. These bounds do not depend on the units of the series, and neither do the estimates, up to the convergence tolerance. Under \code{"trace"} the smallest eigenvalue of \code{Sigma} is at least \code{variance_constraint * trace(S)/q}; this depends on the units and has no upper bound.
+
+The outputs \code{sigma_floor} and \code{sigma_ceiling} give the bounds, and \code{sigma_floor_binding} and \code{sigma_ceiling_binding} flag the regimes estimated at a bound; a variance at a bound has no standard error (with several series, none of the entries of that covariance matrix has one).
+
+\code{em_variance_constraint} (read under \code{method = "EM"}) and \code{mle_variance_constraint} (read under \code{method = "MLE"}) are earlier names of \code{variance_constraint} and are still accepted. A negative \code{em_variance_constraint} means no lower bound under EM. A negative \code{mle_variance_constraint} removes every restriction on the variances under MLE, and cannot be combined with an upper bound.
+}
+
+\section{Transition bound}{
+
+\code{transition_constraint} requires every transition probability to be at least that value. The columns of the transition matrix sum to 1, so each probability is then at most \code{1 - (k-1) * transition_constraint}; with three regimes a bound of \code{0.05} limits the probability of staying in a regime to \code{0.90}. The bound must be below \code{1/k}.
+
+The default, \code{0}, imposes nothing. Set a bound for procedures whose theory requires transition probabilities away from 0 and 1 (Kasahara and Shimotsu, 2018; Qu and Zhuo, 2021). It applies under both estimation methods.
+
+With a positive bound, the output \code{P_constraint_binding} flags the probabilities estimated at the bound; they have no standard error. \code{em_transition_constraint} is an earlier name and is still accepted; giving both names with different values is an error. In the testing functions the bound can also be set with \code{transition_constraint_h0} and \code{transition_constraint_h1} (see \code{\link{LMCLRTest}}); a bound given in the settings of the model takes precedence.
+}
+
+\section{Stationarity margin}{
+
+\code{stationarity_constraint = delta} keeps the largest modulus of the eigenvalues of the companion matrix of the autoregressive coefficients at or below \code{1 - delta}. With one lag this means that the coefficient lies between \code{-(1 - delta)} and \code{1 - delta}.
+
+With the default, \code{0}, there is no margin. The EM algorithm still does not accept an update of the autoregressive coefficients outside the stationary region, but it does not move a starting value that lies outside it; the output \code{stationary} says whether the fitted process is stationary. Under \code{method = "MLE"} the optimizer is restricted to the stationary region when \code{mle_stationary_constraint = TRUE}, and a positive margin is imposed whatever that setting is.
+
+Set a margin for comparability with procedures whose theory assumes a stationary process, such as parametric bootstrap tests (Basawa et al., 1991). The Monte Carlo likelihood ratio tests of this package do not need it.
+
+With a positive margin, the output \code{phi_constraint_binding} says whether the fit is at the margin; the autoregressive coefficients then have no standard errors. This setting is distinct from \code{stationary_constraint} of \code{\link{MMCLRTest}}, which concerns the search over the parameters of the null model; that search respects the margin only with \code{box_match_constraints = TRUE}.
+}
+
+\section{Standard errors}{
+
+With \code{getSE = TRUE} the standard errors are computed from the second derivatives of the log-likelihood at the estimate (see \code{\link{thetaSE}}). A parameter estimated at a bound has no standard error (\code{NA}), and the standard errors of the other parameters are computed with it held fixed. When no standard errors can be reported, the output \code{se_status} gives the reason.
+
+\code{se_method = "louis"} gives the standard errors one would have if the regimes were observed. They are usually smaller than the default ones and are meant as a diagnostic only (see \code{\link{thetaSE_louis}}).
+}
+
 \examples{
 # --------------------------- Use simulated process ----------------------------
 set.seed(1234)
@@ -153,6 +181,16 @@ control <- list(msmu   = TRUE,
 
 }
 \references{
+Kiefer, J., and J. Wolfowitz. 1956. “Consistency of the Maximum Likelihood Estimator in the Presence of Infinitely Many Incidental Parameters.” \emph{The Annals of Mathematical Statistics} 27 (4): 887–906.
+
+Hamilton, James D. 1994. \emph{Time Series Analysis}. Princeton University Press.
+
+Krolzig, Hans-Martin. 1997. “The markov-switching vector autoregressive model.”. Springer.
+
+Kasahara, H. & Shimotsu, K. 2018. "Testing the number of regimes in Markov regime switching models." arXiv:1801.06862.
+
+Qu, Zhongjun, and Fan Zhuo. 2021. “Likelihood Ratio-Based Tests for Markov Regime Switching.” \emph{The Review of Economic Studies} 88 (2): 937–968.
+
 Dempster, A. P., N. M. Laird, and D. B. Rubin. 1977. “Maximum Likelihood from Incomplete Data via the EM Algorithm.” \emph{Journal of the Royal Statistical Society}. Series B 39 (1): 1–38..
 
 Böhning, D., E. Dietz, R. Schaub, P. Schlattmann, and B. G. Lindsay. 1994. “The distribution of the likelihood ratio for mixtures of densities from the one-parameter exponential family.” \emph{Annals of the Institute of Statistical Mathematics} 46 (2): 373–388.
