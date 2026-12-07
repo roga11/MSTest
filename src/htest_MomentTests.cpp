@@ -118,6 +118,9 @@ arma::vec combine_stat(arma::mat stats, arma::mat params, std::string type){
   for (int im = 0; im<nc; im++){
     Gx.col(im) = 1 - (exp(params(0,im)+params(1,im)*stats.col(im))/(1+exp(params(0,im)+params(1,im)*stats.col(im))));
   }
+  if (type!="min" && type!="prod"){
+    Rcpp::stop("combine_stat: type must be 'min' or 'prod'.");
+  }
   arma::vec Fx(N, arma::fill::zeros);
   if (type=="min"){
     // Combined statistic: one minus the smallest of the four approximate p-values
@@ -190,6 +193,9 @@ arma::mat approx_dist_loop(arma::mat SN2){
 double DLMMCpval_fun(arma::vec theta, arma::vec y, arma::mat x,
                      arma::mat params, arma::vec sim_stats,
                      Rcpp::String pval_type, bool stationary_ind, double lambda){
+  if (pval_type!="min" && pval_type!="prod"){
+    Rcpp::stop("DLMMCpval_fun: pval_type must be 'min' or 'prod'.");
+  }
   bool stationary_constraint = FALSE;
   double F0 = 0.0;
   double pval;
@@ -221,8 +227,6 @@ double DLMMCpval_fun(arma::vec theta, arma::vec y, arma::mat x,
       F0 = arma::as_scalar(combine_stat(S0, params, "prod"));
     }else if (pval_type=="min"){
       F0 = arma::as_scalar(combine_stat(S0, params, "min"));   
-    }else{
-      Rcerr << "type must be: 'min' or 'prod'.\n";
     }
     // ----- Monte Carlo p-value of the combined statistic against the simulated ones
     pval = MCpval(F0, sim_stats, "geq");

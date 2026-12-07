@@ -347,6 +347,7 @@ simuMSVARX <- function(mdl_h0, burnin = 100){
 #' @example /inst/examples/Nmdl_examples.R
 #' @export
 Nmdl <- function(Y, Z = NULL, control = list()){
+  .check_not_constant(Y, "Nmdl")
   # ----- Set control values
   con <- list(const = TRUE,
               getSE = TRUE)
@@ -519,6 +520,7 @@ Nmdl <- function(Y, Z = NULL, control = list()){
 #' @references Basawa, I. V., Mallik, A. K., McCormick, W. P., Reeves, J. H., & Taylor, R. L. 1991. "Bootstrapping Unstable First-Order Autoregressive Processes." \emph{The Annals of Statistics} 19(2): 1098-1101.
 #' @export
 ARmdl <- function(Y, p, control = list()){
+  .check_not_constant(Y, "ARmdl")
   # ----- Set control values
   con <- list(const = TRUE,
               getSE = TRUE,
@@ -687,6 +689,7 @@ ARmdl <- function(Y, p, control = list()){
 #' @references Basawa, I. V., Mallik, A. K., McCormick, W. P., Reeves, J. H., & Taylor, R. L. 1991. "Bootstrapping Unstable First-Order Autoregressive Processes." \emph{The Annals of Statistics} 19(2): 1098-1101.
 #' @export
 ARXmdl <- function(Y, p, Z, control = list()){
+  .check_not_constant(Y, "ARXmdl")
   # ----- Set control values
   con <- list(const = TRUE,
               getSE = TRUE,
@@ -861,6 +864,7 @@ ARXmdl <- function(Y, p, Z, control = list()){
 #' @example /inst/examples/VARmdl_examples.R
 #' @export
 VARmdl <- function(Y, p, control = list()){
+  .check_not_constant(Y, "VARmdl")
   # ----- Set control values
   con <- list(const = TRUE,
               getSE = TRUE,
@@ -1014,6 +1018,7 @@ VARmdl <- function(Y, p, control = list()){
 #' @example /inst/examples/VARmdl_examples.R
 #' @export
 VARXmdl <- function(Y, p, Z, control = list()){
+  .check_not_constant(Y, "VARXmdl")
   # ----- Set control values
   con <- list(const = TRUE, 
               getSE = TRUE,
@@ -1292,6 +1297,7 @@ VARXmdl <- function(Y, p, Z, control = list()){
 #' @example /inst/examples/HMmdl_examples.R
 #' @export
 HMmdl <- function(Y, k, Z = NULL, control = list()){
+  .check_not_constant(Y, "HMmdl")
   # ----- Set control values
   con <- list(getSE = TRUE,
               se_method = "hessian",
@@ -1703,6 +1709,7 @@ HMmdl <- function(Y, k, Z = NULL, control = list()){
 #' @references Basawa, I. V., Mallik, A. K., McCormick, W. P., Reeves, J. H., & Taylor, R. L. 1991. "Bootstrapping Unstable First-Order Autoregressive Processes." \emph{The Annals of Statistics} 19(2): 1098-1101.
 #' @export
 MSARmdl <- function(Y, p, k, control = list()){
+  .check_not_constant(Y, "MSARmdl")
   # ----- Set control values
   con <- list(getSE = TRUE,
               se_method = "hessian",
@@ -2042,6 +2049,7 @@ MSARmdl <- function(Y, p, k, control = list()){
 #' @references Basawa, I. V., Mallik, A. K., McCormick, W. P., Reeves, J. H., & Taylor, R. L. 1991. "Bootstrapping Unstable First-Order Autoregressive Processes." \emph{The Annals of Statistics} 19(2): 1098-1101.
 #' @export
 MSARXmdl <- function(Y, p, k, Z, control = list()){
+  .check_not_constant(Y, "MSARXmdl")
   # ----- Set control values
   con <- list(getSE = TRUE,
               se_method = "hessian",
@@ -2382,6 +2390,7 @@ MSARXmdl <- function(Y, p, k, Z, control = list()){
 #' @example /inst/examples/MSVARmdl_examples.R
 #' @export
 MSVARmdl <- function(Y, p, k, control = list()){
+  .check_not_constant(Y, "MSVARmdl")
   # ----- Set control values
   con <- list(getSE = TRUE,
               se_method = "hessian",
@@ -2719,6 +2728,7 @@ MSVARmdl <- function(Y, p, k, control = list()){
 #' @example /inst/examples/MSVARmdl_examples.R
 #' @export
 MSVARXmdl <- function(Y, p, k, Z, control = list()){
+  .check_not_constant(Y, "MSVARXmdl")
   # ----- Set control values
   con <- list(getSE = TRUE,
               se_method = "hessian",

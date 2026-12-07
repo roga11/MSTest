@@ -486,6 +486,7 @@ MMC_bounds <- function(mdl_h0, con){
   con$P_low   <- .validate_box_control(con$P_low, "P_low", "MMC_bounds")
   con$P_upp   <- .validate_box_control(con$P_upp, "P_upp", "MMC_bounds")
   con$variance_constraint <- .validate_box_control(con$variance_constraint, "variance_constraint", "MMC_bounds", allow_null = FALSE)
+  con$variance_constraint <- .validate_variance_low(con$variance_constraint, "MMC_bounds")
   # ----- Interval around the estimate: eps on each side, widened to two
   # standard errors on each side when CI_union is TRUE. A parameter without a
   # finite standard error (a variance at its lower limit, for example) keeps

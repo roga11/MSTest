@@ -216,7 +216,7 @@ DLMMC_bounds <- function(mdl_h0, con){
 #'   \item getSE: Boolean indicator. If \code{TRUE}, standard errors for restricted model are estimated. If \code{FALSE} no standard errors are estimated. Default is \code{TRUE}.
 #'   \item eps: Fixed non-negative constant that does not depend on \code{T}, or a vector of length \code{p} giving a different value per autoregressive coefficient, used to determine lower and upper bounds on consistent set considered for nuisance parameter space. Every entry must be finite and non-negative; \code{eps = 0} is valid and typically relies on \code{CI_union} to widen the box (with \code{optim_type = "GenSA"}, a zero entry is nudged to \code{1e-8}, since GenSA treats a genuinely zero-width bound as invalid, unlike \code{pso}/\code{GA}).
 #'   \item CI_union: Boolean indicator determining if union between \code{eps} and confidence interval is used to determine lower and upper bound on consistent set considered for nuisance parameter space. If \code{TRUE} union is used and if \code{FALSE} only \code{eps} is used. A coefficient whose standard error is not finite falls back to \code{eps} alone for that coefficient only; other coefficients still use the union. Default is \code{FALSE}.       
-#'   \item lambda: Numeric value for penalty on stationary constraint not being met. Default is \code{100}.
+#'   \item lambda: Positive number. A parameter value that is not stationary receives \code{-lambda} in place of a p-value, so it is never the maximum. Default is \code{100}.
 #'   \item stationary_ind: Boolean indicator determining if only stationary solutions should be considered if \code{TRUE} or any solution can be considered if \code{FALSE}. Default is \code{TRUE}.
 #'   \item phi_low: Lower bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
 #'   \item phi_upp: Upper bound for the autoregressive parameters when optimizing: one number applied to every coefficient, or a vector with one entry per coefficient. Default is \code{NULL}.
@@ -280,6 +280,7 @@ DLMMCTest <- function(Y, p, control = list()){
     con$getSE <- TRUE
     warning("getSE was changed to be 'TRUE' because CI_union is 'TRUE'.")
   }
+  con$lambda <- .validate_penalty(con$lambda, "DLMMCTest")
   # ----- Set initial value as consistent estimate
   Tsize <- length(Y)
   null_control <- list(const = TRUE, getSE = con$getSE)

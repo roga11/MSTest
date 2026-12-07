@@ -243,6 +243,15 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
   large values could exhaust memory or never return).
 * `HLRTest()`: simulated statistics were maxima over part of the grid only,
   which made p-values and critical values too small.
+* A series that takes a single value (in any column of `Y`) is reported by
+  name in the ten model functions. It used to stop with an error about a
+  singular matrix.
+* `combine_stat()` and `DLMMCpval_fun()` stop with an error for a type other
+  than `"min"` or `"prod"`. `combine_stat()` used to return zeros, and
+  `DLMMCpval_fun()` printed a message and returned a p-value.
+* `MMCLRTest()` checks `variance_low` (one number greater than 0 and less
+  than 1) and `lambda` (one positive number); `DLMMCTest()` checks `lambda`.
+  Values outside these ranges used to be accepted.
 
 ## Performance and dependencies
 

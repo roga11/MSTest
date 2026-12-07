@@ -48,6 +48,8 @@
     warning("unknown names in control: ", paste(noNms,collapse=", "), call. = FALSE)
   }
   con <- .resolve_variance_low(con, namc, "MMCLRTest")
+  con$variance_low <- con$variance_constraint <- .validate_variance_low(con$variance_low, "MMCLRTest")
+  con$lambda <- .validate_penalty(con$lambda, "MMCLRTest")
   con$init_method <- match.arg(con$init_method, c("warmstart", "random"))
   # A model control given by the user is merged with the defaults, so that a
   # control without 'getSE' keeps the default value.

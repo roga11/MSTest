@@ -2467,6 +2467,41 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   m
 }
 
+# A series that takes a single value has no variance, and no model of this
+# package can be fitted to it. Without this check the estimation stops later
+# with an error about a singular matrix that does not name the cause. Input
+# that is not numeric is left to the checks of the calling function.
+.check_not_constant <- function(Y, fn_name){
+  if (!is.numeric(Y)) return(invisible(NULL))
+  Y <- as.matrix(Y)
+  if (nrow(Y) < 2) return(invisible(NULL))
+  const <- which(apply(Y, 2, function(y) all(is.finite(y)) && min(y) == max(y)))
+  if (length(const) > 0){
+    stop(fn_name, ": ", if (ncol(Y) == 1) "the series in Y is constant"
+         else paste0("column ", paste(const, collapse = ", "), " of Y is constant"),
+         " (every observation has the same value), so the model cannot be estimated.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+# 'variance_low' of the search box: one number strictly between 0 and 1 (a
+# fraction of the estimated variance). 'lambda': one positive number (the
+# penalty must lie below every p-value).
+.validate_variance_low <- function(x, fn_name){
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0 || x >= 1){
+    stop(fn_name, ": 'variance_low' must be one number greater than 0 and less than 1 (received ",
+         if (is.null(x)) "NULL" else paste(x, collapse = ", "), ").", call. = FALSE)
+  }
+  x
+}
+.validate_penalty <- function(x, fn_name){
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0){
+    stop(fn_name, ": 'lambda' must be one positive number (received ",
+         if (is.null(x)) "NULL" else paste(x, collapse = ", "), ").", call. = FALSE)
+  }
+  x
+}
+
 # A setting that counts something (starting values, attempts per starting
 # value): one finite whole number of at least 1. Anything else (NULL, Inf, NA,
 # 2.5, text, TRUE, several values) is an error naming the setting, raised before
