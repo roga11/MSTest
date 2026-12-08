@@ -22,6 +22,7 @@ LMCLRTest(Y, p, k0, k1, Z = NULL, control = list())
   \item N: Number of simulated samples. Default is \code{99}. The smallest p-value the test can report is \code{1/(N + 1)}.
   \item burnin: Number of values simulated before each sample and discarded. Default is \code{100}. See \sQuote{Simulated samples}.
   \item Z_burnin: \code{"mean"} (the default) or \code{"first"}: the value of the regressors \code{Z} during the burn-in of each simulated sample. See \sQuote{Simulated samples}.
+  \item sim_start: \code{"stationary"} (the default) or \code{"first"}: the rule for the regime of the first date of each simulated sample when \code{k0 > 1}. \code{"first"} requires \code{burnin = 0}. See \sQuote{Simulated samples}.
   \item mdl_h0_control, mdl_h1_control: Lists of settings for the fits of the null model (\code{k0} regimes) and of the alternative model (\code{k1} regimes); see \code{\link{ARmdl}}, \code{\link{VARmdl}}, \code{\link{HMmdl}}, \code{\link{MSARmdl}} and \code{\link{MSVARmdl}} for the entries.
     Default is \code{list()} for both, which uses the defaults of the model functions. See \sQuote{Model settings}.
   \item use_diff_init_sim: Optional whole number of at least 1: number of random starting values for the fits of the simulated samples. Default is \code{NULL}, which keeps \code{use_diff_init} of the model settings. See \sQuote{Model settings}.
@@ -43,7 +44,7 @@ List of class \code{LMCLRTest} (\code{S3} object) with elements including:
   \item pval: P-value of Local Monte Carlo Likelihood Ratio Test.
   \item LRN_cv: Vector with 90\%, 95\%, and 99\% Monte Carlo simulated critical values (from vector \code{LRN}). These are not asymptotic critical values.
   \item sim_n, sim_start: Number of observations of each simulated sample (equal to that of the observed sample) and
-    the rule for the regime of its first date (\code{"stationary"}); see the section on simulated samples.
+    the rule for the regime of its first date (\code{"stationary"} or \code{"first"}); see the section on simulated samples.
   \item control: List with test procedure options used.
 }
 }
@@ -71,7 +72,9 @@ With \code{init_method = "warmstart"}, the alternative is also started from valu
 
 \section{Simulated samples}{
 
-Each simulated sample is generated from the null model at the parameter value considered (the estimate, for the local Monte Carlo p-value); no observed value of the series enters it. It has as many observations as the observed sample, and both models are fitted to it as they are to the observed sample. The regressors \code{Z} keep their observed values. The first \code{burnin} values are discarded; use a larger \code{burnin} when the autoregressive coefficients are close to a unit root. With \code{k0 > 1}, the regime of the first date is drawn from the stationary distribution of the transition matrix (see \code{\link{limP}}); \code{MMCLRTest} with \code{box_boundary} starts every path in the first regime instead. The outputs \code{sim_n} and \code{sim_start} give the length of the samples and the rule for the first regime.
+Each simulated sample is generated from the null model at the parameter value considered (the estimate, for the local Monte Carlo p-value); no observed value of the series enters it. It has as many observations as the observed sample, and both models are fitted to it as they are to the observed sample. The regressors \code{Z} keep their observed values. The first \code{burnin} values are discarded; use a larger \code{burnin} when the autoregressive coefficients are close to a unit root. With \code{k0 > 1}, the regime of the first date is drawn from the stationary distribution of the transition matrix (see \code{\link{limP}}).
+With \code{sim_start = "first"} the regimes of the fitted null are first put in order of persistence with \code{\link{canonicalize_regimes}} (smallest \code{P[j,j]} first, so an absorbing regime is last), the returned \code{mdl_h0} has that order, and every simulated sample starts in the first regime: with lags, the first \code{p} dates are in it; without lags, the regime of the first date is drawn as a transition out of it. In \code{MMCLRTest} the order is fixed by the fitted null and is the same at every candidate.
+This setting requires \code{burnin = 0} and is meant for a null with an absorbing regime, where a stationary start would place the path in the absorbing regime from the first date. For a null without an absorbing regime keep the default: the simulated samples would start in a fixed regime while the observed series does not. \code{MMCLRTest} with \code{box_boundary} always uses it. The outputs \code{sim_n} and \code{sim_start} give the length of the samples and the rule for the first regime.
 
 \code{Z_burnin} sets the regressors during the burn-in. With \code{"mean"} they sit at their mean, so the regressor term is zero; this suits a regressor that varies over time. With \code{"first"} they are held at their value on the first date, which suits step dummies and other regressors that are constant at the start of the sample. The setting has no effect without regressors, when \code{p = 0}, or when \code{burnin = 0}.
 }

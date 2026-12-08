@@ -71,6 +71,7 @@
               transition_constraint_h0 = 0,
               transition_constraint_h1 = 0,
               Z_burnin = "mean",
+              sim_start = NULL,
               mdl_h0_control = list(),
               mdl_h1_control = list(),
               use_diff_init_sim = NULL)
@@ -80,6 +81,21 @@
     warning("unknown names in control: ", paste(noNms, collapse = ", "))
   }
   con$init_method <- match.arg(con$init_method, c("warmstart", "random"))
+  # ----- The regime of the first simulated date is part of the definition of
+  # each test and cannot be chosen: 'sim_start' is accepted only when it states
+  # the rule the test uses.
+  sim_start_used <- if (kind == "urfix") "stationary" else "first"
+  if (!is.null(ss <- con[["sim_start"]])){
+    if (!is.character(ss) || length(ss) != 1L || is.na(ss) || !(ss %in% c("stationary", "first"))){
+      stop(fn_name, ": 'sim_start' must be \"stationary\" or \"first\".", call. = FALSE)
+    }
+    if (ss != sim_start_used){
+      if (kind == "urfix"){
+        stop(fn_name, ": sim_start = \"first\" is not available in this test, which draws the regime of the first simulated date from the stationary distribution. LMCLRTest and MMCLRTest accept sim_start = \"first\".", call. = FALSE)
+      }
+      stop(fn_name, ": sim_start = \"stationary\" is not available in this test, which starts every simulated sample in the first regime of the fitted null.", call. = FALSE)
+    }
+  }
   if (is.matrix(Y)){
     q <- ncol(Y)
   } else {
@@ -217,7 +233,7 @@
               pval_lmc = pval_lmc, pval_fix = pval_fix, pval = pval,
               LRN = LRN_1, LRN_fix = LRN_2, LRN_cv = LRN_cv, LRN_fix_cv = LRN_fix_cv,
               theta_fix = theta_fix,
-              sim_n = mdl_sim_0$n, sim_start = if (kind == "urfix") "stationary" else "first",
+              sim_n = mdl_sim_0$n, sim_start = sim_start_used,
               control = con)
   class(out) <- if (kind == "urfix") "aURfixLMCTest" else "aBfixLMCTest"
   out
@@ -269,7 +285,9 @@
 #'   \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
 #'   \code{transition_constraint_h0}, \code{transition_constraint_h1}, \code{Z_burnin},
 #'   \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
-#'   with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
+#'   with the same meanings and defaults as in \code{\link{LMCLRTest}}. The
+#'   regime of the first simulated date is always drawn from the stationary
+#'   distribution: \code{sim_start = "first"} is an error here. With
 #'   \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s
 #'   p-value for the same inputs, and the second component reuses the same
 #'   pre-drawn innovations and the same estimation-stream randomness, so the
@@ -323,7 +341,9 @@ aURfixLMCTest <- function(Y, p, k0, k1, Z = NULL, control = list()){
 #' @param Z Optional (\code{T x qz}) matrix of fixed (deterministic) or strictly exogenous regressors, or \code{NULL}. Dummy variables are deterministic, hence fixed regressors, and are fully supported. The regressors' common coefficients never switch and are identified by the whole sample, so both components treat them like the other common parameters.
 #' @param control List with test procedure options as in
 #'   \code{\link{aURfixLMCTest}}, except that \code{burnin} defaults to 0 and
-#'   must be 0. \code{boundary_R} is accepted for interface symmetry with
+#'   must be 0. Every simulated sample starts in the first regime of the
+#'   fitted null: \code{sim_start = "stationary"} is an error here.
+#'   \code{boundary_R} is accepted for interface symmetry with
 #'   \code{\link{MMCLRTest}}'s boundary modes but is not used here (the second
 #'   component is a single fixed evaluation, not a search).
 #'

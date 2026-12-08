@@ -4,8 +4,8 @@
 
 # Settings of MMCLRTest(): default values, the values given by the user, and
 # every check that needs no estimation. Returns the settings, the number of
-# series, the stationarity margin of the null fit and whether that margin also
-# limits the search.
+# series, the stationarity margin of the null fit, whether that margin also
+# limits the search, and whether simulated samples start in the first regime.
 .mmc_settings <- function(Y, Z, p, k0, k1, control){
   # ----- Default values
   con <- list(N = 99,
@@ -36,6 +36,7 @@
               transition_constraint_h0 = 0,
               transition_constraint_h1 = 0,
               Z_burnin = "mean",
+              sim_start = NULL,
               mdl_h0_control = list(getSE = TRUE),
               mdl_h1_control = list(getSE = TRUE),
               use_diff_init_sim = NULL,
@@ -125,7 +126,11 @@
     }
     con$boundary_R <- .validate_boundary_R(con$boundary_R)
   }
-  list(con = con, q = q, sc_delta = sc_delta, margin_active = margin_active)
+  # ----- Rule for the regime of the first date of each simulated sample
+  first_regime <- .resolve_sim_start(con[["sim_start"]], k0, con$burnin, "MMCLRTest",
+                                     boundary = !is.null(con$box_boundary))
+  list(con = con, q = q, sc_delta = sc_delta, margin_active = margin_active,
+       first_regime = first_regime)
 }
 
 # The vector the optimizer searches over in MMCLRTest(). Entries of the
@@ -422,6 +427,11 @@
   function(theta_full, ...){
     for (bidx in psd_blocks){
       Sig <- covar_unvech(as.numeric(theta_full)[bidx], q)
+      # an entry that is not finite cannot belong to a covariance matrix
+      if (!all(is.finite(Sig))){
+        count_env$pd_hits <- count_env$pd_hits + 1L
+        return(penalty_value)
+      }
       lam <- eigen((Sig + t(Sig)) / 2, symmetric = TRUE, only.values = TRUE)$values
       if (min(lam) <= .mmc_psd_tol(max(lam))){
         count_env$pd_hits <- count_env$pd_hits + 1L

@@ -2599,6 +2599,35 @@ warmstart_theta <- function(mdl_h0, k1, msmu = NULL, msvar = NULL, c_pert = 0.5)
   mdl_sim
 }
 
+# The rule for the regime of the first date of each simulated sample, from the
+# test setting 'sim_start': "stationary" (drawn from the stationary distribution
+# of the transition matrix) or "first" (the first regime of the fitted null, its
+# regimes ordered by persistence). Returns TRUE for "first". 'boundary' is TRUE
+# for the boundary procedures, which always use "first". "first" needs a null
+# with several regimes and no burn-in: values simulated during a burn-in would
+# move the path away from the first regime before the sample starts.
+.resolve_sim_start <- function(sim_start, k0, burnin, fn_name, boundary = FALSE){
+  if (is.null(sim_start)) return(isTRUE(boundary))
+  if (!is.character(sim_start) || length(sim_start) != 1L || is.na(sim_start) ||
+      !(sim_start %in% c("stationary", "first"))){
+    stop(fn_name, ": 'sim_start' must be \"stationary\" or \"first\".", call. = FALSE)
+  }
+  if (isTRUE(boundary)){
+    if (sim_start == "stationary"){
+      stop(fn_name, ": sim_start = \"stationary\" cannot be used with 'box_boundary', which starts every simulated sample in the first regime.", call. = FALSE)
+    }
+    return(TRUE)
+  }
+  if (sim_start == "stationary") return(FALSE)
+  if (k0 < 2){
+    stop(fn_name, ": sim_start = \"first\" requires a null with k0 >= 2 regimes.", call. = FALSE)
+  }
+  if (!is.numeric(burnin) || length(burnin) != 1L || is.na(burnin) || burnin != 0){
+    stop(fn_name, ": sim_start = \"first\" requires burnin = 0. Values simulated during a burn-in would move the regime path away from the first regime before the sample starts.", call. = FALSE)
+  }
+  TRUE
+}
+
 # Checks shared by the testing functions on the inputs of the simulation.
 .check_sim_inputs <- function(Y, Z, Z_burnin, fn_name){
   if (!(is.character(Z_burnin) && length(Z_burnin) == 1L && Z_burnin %in% c("mean", "first"))){

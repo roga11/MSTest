@@ -19,7 +19,9 @@ aBfixLMCTest(Y, p, k0, k1, Z = NULL, control = list())
 
 \item{control}{List with test procedure options as in
 \code{\link{aURfixLMCTest}}, except that \code{burnin} defaults to 0 and
-must be 0. \code{boundary_R} is accepted for interface symmetry with
+must be 0. Every simulated sample starts in the first regime of the
+fitted null: \code{sim_start = "stationary"} is an error here.
+\code{boundary_R} is accepted for interface symmetry with
 \code{\link{MMCLRTest}}'s boundary modes but is not used here (the second
 component is a single fixed evaluation, not a search).}
 }

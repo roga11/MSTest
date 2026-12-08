@@ -21,7 +21,9 @@ aURfixLMCTest(Y, p, k0, k1, Z = NULL, control = list())
 \code{converge_check}, \code{workers}, \code{mc_seed}, \code{init_method},
 \code{transition_constraint_h0}, \code{transition_constraint_h1}, \code{Z_burnin},
 \code{mdl_h0_control}, \code{mdl_h1_control}, \code{use_diff_init_sim},
-with the same meanings and defaults as in \code{\link{LMCLRTest}}. With
+with the same meanings and defaults as in \code{\link{LMCLRTest}}. The
+regime of the first simulated date is always drawn from the stationary
+distribution: \code{sim_start = "first"} is an error here. With
 \code{mc_seed} set, \code{pval_lmc} is identical to \code{LMCLRTest}'s
 p-value for the same inputs, and the second component reuses the same
 pre-drawn innovations and the same estimation-stream randomness, so the

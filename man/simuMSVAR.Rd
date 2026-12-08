@@ -18,6 +18,7 @@ simuMSVAR(mdl_h0, burnin = 100)
   \item q: Number of series.
   \item P: A (\code{k x k}) transition matrix (columns must sum to one).
   \item eps: An optional (\code{T+burnin x q}) matrix with standard normal errors to be used. Errors will be generated if not provided.
+  \item sim_init_regime: Optional. \code{"first"} starts the regime path in the first regime; any other value, or no entry, draws the first regime from the stationary distribution. See \sQuote{Details}.
 }}
 
 \item{burnin}{Number of simulated observations to remove from beginning. Default is \code{100}.}
@@ -31,6 +32,11 @@ This function simulates a Markov-switching vector autoregressive process.
 \details{
 The regime of the first simulated date is drawn from the stationary distribution of the transition
   matrix \code{P} (see \code{\link{limP}}), so the simulated regime path is stationary from its first date.
+  With the optional entry \code{sim_init_regime = "first"} in \code{mdl_h0}, the path starts in the first regime
+  of the list instead: the first \code{p} simulated dates are in regime 1. The start applies to the first values
+  simulated, before the burn-in, so use \code{burnin = 0} for the returned series to begin there. This suits a
+  transition matrix with an absorbing regime, where a stationary start would place the path in that regime from the
+  first date.
 }
 \examples{
 set.seed(1234)

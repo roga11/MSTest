@@ -75,6 +75,13 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
   so, except for a variance bound at its default.
 * With `k0 >= 2`, the null log-likelihood is replaced by that of the one-regime
   model when the latter is larger, on observed and simulated samples.
+* New setting `sim_start` of `LMCLRTest()` and `MMCLRTest()`: `"stationary"`
+  (the default) draws the regime of the first date of each simulated sample
+  from the stationary distribution; `"first"` orders the regimes of the fitted
+  null by persistence and starts the regime path of every sample from the
+  least persistent one, for a null model with an absorbing regime (`k0 >= 2`,
+  `burnin = 0`). `aURfixLMCTest()` and `aBfixLMCTest()` keep their own
+  rule (stationary and first regime) and stop when the other one is asked for.
 * New outputs `sim_n` and `sim_start` (length of the simulated samples, rule
   for the regime of their first date).
 * `Z` must be a numeric matrix with one row per observation of `Y`.
@@ -107,6 +114,11 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
   values. The estimate stays in `mdl_h0`.
 * With `k0 >= 2` the search runs over the free entries of each transition
   column, so every candidate has columns summing to 1.
+* With several series, a candidate whose covariance matrix is not positive
+  definite is rejected before any sample is simulated;
+  `optim_diagnostics$pd_penalty_hits` counts them. Such a candidate was already
+  rejected, after every simulation from it had failed, so results with
+  `crn = TRUE` are the same; with `crn = FALSE` they can differ.
 * Internal seeds are drawn from the `mc_seed` stream, so consecutive `mc_seed`
   values in a simulation study no longer share random numbers.
 
@@ -169,6 +181,8 @@ does not reproduce 0.1.9, because the corrections cannot be switched off.
 
 * `simuHMM()`, `simuMSAR()`, `simuMSARX()`, `simuMSVAR()` and `simuMSVARX()` draw
   the first regime from the stationary distribution of the transition matrix.
+  With the entry `sim_init_regime = "first"` in the model list they start in
+  the first regime instead.
 * The five switching simulators stop with an error when the transition matrix
   has entries that are not finite.
 * `simuVAR()` and `simuVARX()` start the first `p` values at the mean of the
